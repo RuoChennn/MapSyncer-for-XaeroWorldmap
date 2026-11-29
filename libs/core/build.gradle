@@ -45,8 +45,6 @@ tasks.named('compileJava') {
     dependsOn ':libs:lz4-relocated:shadowJar'
 }
 
-apply from: rootProject.file('gradle/lz4-relocate.gradle')
-
 def packagerMainClass = 'com.mapsyncer.tool.MapPackager'
 
 tasks.register('mapPackagerJar', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
@@ -61,7 +59,7 @@ tasks.register('mapPackagerJar', com.github.jengelman.gradle.plugins.shadow.task
 
     from sourceSets.main.output
     configurations = [project.configurations.runtimeClasspath, project.configurations.packagerLogging]
-    configureLz4ShadowExcludes(it)
+    exclude 'META-INF/versions/9/module-info.class'
 
     exclude 'META-INF/*.SF'
     exclude 'META-INF/*.DSA'
