@@ -109,9 +109,7 @@ public final class McaRegionLoader {
                 try {
                     nbt = reader.readChunkNbt(localX, localZ);
                 } catch (IOException e) {
-                    LOGGER.warn("Failed to read chunk ({}, {}) from region file, skipping: {}",
-                            localX, localZ, e.getMessage());
-                    continue;
+                    throw new IOException("Failed to read chunk (" + localX + ", " + localZ + ")", e);
                 }
                 if (nbt == null) {
                     continue;

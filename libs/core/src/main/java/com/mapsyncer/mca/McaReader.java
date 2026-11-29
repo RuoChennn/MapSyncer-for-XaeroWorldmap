@@ -6,6 +6,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
 
@@ -42,6 +45,8 @@ public class McaReader implements AutoCloseable {
      */
     private static final int SECTOR_SIZE = 4096;
     private static final int MAX_CHUNK_NBT_BYTES = 16 * 1024 * 1024;
+    private static final int EXTERNAL_CHUNK_FLAG = 0x80;
+    private static final Pattern REGION_FILE = Pattern.compile("r\\.(-?\\d+)\\.(-?\\d+)\\.mca");
 
     /**
      * 每个区域的chunk数量（32x32）
@@ -113,8 +118,11 @@ public class McaReader implements AutoCloseable {
      */
     private final RandomAccessFile raf;
 
-    private McaReader(RandomAccessFile raf) {
+    private final Path regionFile;
+
+    private McaReader(RandomAccessFile raf, Path regionFile) {
         this.raf = raf;
+        this.regionFile = regionFile;
     }
 
     /**
@@ -130,7 +138,7 @@ public class McaReader implements AutoCloseable {
             if (raf.length() < SECTOR_SIZE * 2) {
                 throw new IOException("MCA文件太小: " + raf.length() + " bytes");
             }
-            return new McaReader(raf);
+            return new McaReader(raf, Path.of(path));
         } catch (IOException e) {
             raf.close();
             throw e;
@@ -202,27 +210,48 @@ public class McaReader implements AutoCloseable {
         if (totalLength <= 0 || totalLength > remaining - Integer.BYTES) {
             throw new IOException("Invalid chunk length: " + totalLength);
         }
-        if (totalLength == 1) {
-            return null;
-        }
-
         // 读取压缩类型
         int compressionType = raf.readUnsignedByte();
 
         // 读取压缩数据
         int dataLength = totalLength - 1;
-        byte[] compressedData = new byte[dataLength];
-        raf.readFully(compressedData);
+        byte[] nbtData;
+        if ((compressionType & EXTERNAL_CHUNK_FLAG) != 0) {
+            if (dataLength != 0) {
+                throw new IOException("External chunk contains unexpected inline data");
+            }
+            Path externalFile = externalChunkFile(localX, localZ);
+            try (InputStream external = Files.newInputStream(externalFile)) {
+                nbtData = decompress(external, compressionType & ~EXTERNAL_CHUNK_FLAG);
+            }
+        } else {
+            if (dataLength == 0) {
+                throw new IOException("Inline chunk has no data");
+            }
+            byte[] compressedData = new byte[dataLength];
+            raf.readFully(compressedData);
+            nbtData = decompress(new ByteArrayInputStream(compressedData), compressionType);
+        }
 
         // 解压缩
-        byte[] nbtData = decompress(compressedData, compressionType);
-        if (nbtData == null) {
-            return null;
-        }
 
         // 解析NBT
         try (NbtReader reader = new NbtReader(new ByteArrayInputStream(nbtData))) {
             return reader.readDocument();
+        }
+    }
+
+    private Path externalChunkFile(int localX, int localZ) throws IOException {
+        var matcher = REGION_FILE.matcher(regionFile.getFileName().toString());
+        if (!matcher.matches()) {
+            throw new IOException("Cannot locate external chunk for " + regionFile);
+        }
+        try {
+            int chunkX = Math.addExact(Math.multiplyExact(Integer.parseInt(matcher.group(1)), CHUNKS_PER_REGION), localX);
+            int chunkZ = Math.addExact(Math.multiplyExact(Integer.parseInt(matcher.group(2)), CHUNKS_PER_REGION), localZ);
+            return regionFile.resolveSibling("c." + chunkX + "." + chunkZ + ".mcc");
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw new IOException("Invalid region coordinates in " + regionFile, e);
         }
     }
 
@@ -280,8 +309,7 @@ public class McaReader implements AutoCloseable {
      * @return 解压缩后的NBT数据字节数组
      * @throws IOException 如果解压缩失败或压缩类型不支持
      */
-    private byte[] decompress(byte[] data, int compressionType) throws IOException {
-        ByteArrayInputStream input = new ByteArrayInputStream(data);
+    private byte[] decompress(InputStream input, int compressionType) throws IOException {
         try (InputStream decoded = switch (compressionType) {
             case COMPRESS_GZIP -> new GZIPInputStream(input);
             case COMPRESS_ZLIB -> new InflaterInputStream(input);
