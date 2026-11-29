@@ -382,67 +382,83 @@ public class ModConfig {
          */
         private void load() {
             if (!Files.exists(configFile)) {
-                LOGGER.info("Config file not found, using defaults");
                 return;
             }
-
             try {
-                String fileText = Files.readString(configFile);
-                String propsText = DimensionConfigParser.stripDimensionConfigsListBlock(fileText);
-                Properties props = new Properties();
-                try (StringReader reader = new StringReader(propsText)) {
-                    props.load(reader);
-                }
-
-                // 通用设置
-                enableDebugLogging = Boolean.parseBoolean(
-                        PropertiesHelper.get(props, "enableDebugLogging", "enable_debug_logging", "false"));
-                maxConcurrentRegions = ConcurrentRegionsConfig.clampConfigured(Integer.parseInt(
-                        PropertiesHelper.get(props, "maxConcurrentRegions", "max_concurrent_regions", "0")));
-                maxSyncPacketSize = Integer.parseInt(
-                        PropertiesHelper.get(props, "maxSyncPacketSize", "max_sync_packet_size", "262144"));
-                syncRadiusRegions = Math.max(0, Integer.parseInt(
-                        PropertiesHelper.get(props, "syncRadiusRegions", "sync_radius_regions", "0")));
-                syncSpeedLimitKBps = Integer.parseInt(
-                        PropertiesHelper.get(props, "syncSpeedLimitKBps", "sync_speed_limit_kbps", "1024"));
-
-                // 服务端统一标识名（多入口复用同一地图缓存）
-                serverName = PropertiesHelper.get(props, "serverName", "server_name", "");
-
-                incrementalUpdateMode = UpdateMode.valueOf(
-                        PropertiesHelper.get(props, "incrementalUpdateMode", "incremental_update_mode", "DISABLED"));
-                incrementalUpdateIntervalTicks = Integer.parseInt(
-                        PropertiesHelper.get(props, "incrementalUpdateIntervalTicks", "incremental_update_interval_ticks", "6000"));
-                scheduledUpdateHour = Integer.parseInt(
-                        PropertiesHelper.get(props, "scheduledUpdateHour", "scheduled_update_hour", "4"));
-                scheduledUpdateMinute = Integer.parseInt(
-                        PropertiesHelper.get(props, "scheduledUpdateMinute", "scheduled_update_minute", "0"));
-
-                defaultScanMode = ScanMode.valueOf(
-                        PropertiesHelper.get(props, "defaultScanMode", "default_scan_mode", "SURFACE"));
-                defaultCaveStart = Integer.parseInt(
-                        PropertiesHelper.get(props, "defaultCaveStart", "default_cave_start", "63"));
-
-                dimensionConfigs.clear();
-                dimensionConfigs.addAll(DimensionConfigParser.loadDimensionConfigEntries(fileText, props));
-
-                LOGGER.info("Loaded config from: {}", configFile);
-            } catch (Exception e) {
-                LOGGER.warn("Failed to load config, using defaults: {}", e.getMessage());
+                loadFromDisk();
+            } catch (IOException | IllegalArgumentException e) {
+                LOGGER.warn("Failed to load server config, using defaults: {}", e.getMessage());
             }
         }
 
-        /**
-         * 从磁盘重新加载配置。
-         */
-        public void reload() {
-            load();
-            DimensionConfigParser.invalidateCache();
+        private void loadFromDisk() throws IOException {
+            String fileText = Files.readString(configFile);
+            Properties props = new Properties();
+            try (StringReader reader = new StringReader(DimensionConfigParser.stripDimensionConfigsListBlock(fileText))) {
+                props.load(reader);
+            }
+
+            boolean loadedEnableDebugLogging = Boolean.parseBoolean(
+                    PropertiesHelper.get(props, "enableDebugLogging", "enable_debug_logging", "false"));
+            int loadedMaxConcurrentRegions = ConcurrentRegionsConfig.clampConfigured(Integer.parseInt(
+                    PropertiesHelper.get(props, "maxConcurrentRegions", "max_concurrent_regions", "0")));
+            int loadedMaxSyncPacketSize = Integer.parseInt(
+                    PropertiesHelper.get(props, "maxSyncPacketSize", "max_sync_packet_size", "262144"));
+            int loadedSyncRadiusRegions = Math.max(0, Integer.parseInt(
+                    PropertiesHelper.get(props, "syncRadiusRegions", "sync_radius_regions", "0")));
+            int loadedSyncSpeedLimitKBps = Integer.parseInt(
+                    PropertiesHelper.get(props, "syncSpeedLimitKBps", "sync_speed_limit_kbps", "1024"));
+            String loadedServerName = PropertiesHelper.get(props, "serverName", "server_name", "");
+            UpdateMode loadedIncrementalUpdateMode = UpdateMode.valueOf(
+                    PropertiesHelper.get(props, "incrementalUpdateMode", "incremental_update_mode", "DISABLED"));
+            int loadedIncrementalUpdateIntervalTicks = Integer.parseInt(
+                    PropertiesHelper.get(props, "incrementalUpdateIntervalTicks", "incremental_update_interval_ticks", "6000"));
+            int loadedScheduledUpdateHour = Integer.parseInt(
+                    PropertiesHelper.get(props, "scheduledUpdateHour", "scheduled_update_hour", "4"));
+            int loadedScheduledUpdateMinute = Integer.parseInt(
+                    PropertiesHelper.get(props, "scheduledUpdateMinute", "scheduled_update_minute", "0"));
+            ScanMode loadedDefaultScanMode = ScanMode.valueOf(
+                    PropertiesHelper.get(props, "defaultScanMode", "default_scan_mode", "SURFACE"));
+            int loadedDefaultCaveStart = Integer.parseInt(
+                    PropertiesHelper.get(props, "defaultCaveStart", "default_cave_start", "63"));
+
+            if (loadedScheduledUpdateHour < 0 || loadedScheduledUpdateHour > 23
+                    || loadedScheduledUpdateMinute < 0 || loadedScheduledUpdateMinute > 59) {
+                throw new IllegalArgumentException("Scheduled update time must be between 00:00 and 23:59");
+            }
+            if (loadedIncrementalUpdateIntervalTicks < 2400 || loadedIncrementalUpdateIntervalTicks > 72000) {
+                throw new IllegalArgumentException("Incremental interval must be between 2400 and 72000 ticks");
+            }
+            if (loadedMaxSyncPacketSize <= 0) {
+                throw new IllegalArgumentException("Maximum sync packet size must be positive");
+            }
+            List<String> loadedDimensions = DimensionConfigParser.loadDimensionConfigEntries(fileText, props);
+
+            enableDebugLogging = loadedEnableDebugLogging;
+            maxConcurrentRegions = loadedMaxConcurrentRegions;
+            maxSyncPacketSize = loadedMaxSyncPacketSize;
+            syncRadiusRegions = loadedSyncRadiusRegions;
+            syncSpeedLimitKBps = loadedSyncSpeedLimitKBps;
+            serverName = loadedServerName;
+            incrementalUpdateMode = loadedIncrementalUpdateMode;
+            incrementalUpdateIntervalTicks = loadedIncrementalUpdateIntervalTicks;
+            scheduledUpdateHour = loadedScheduledUpdateHour;
+            scheduledUpdateMinute = loadedScheduledUpdateMinute;
+            defaultScanMode = loadedDefaultScanMode;
+            defaultCaveStart = loadedDefaultCaveStart;
+            dimensionConfigs = loadedDimensions;
+            LOGGER.info("Loaded config from: {}", configFile);
         }
 
-        /**
-         * 保存配置到文件
-         */
+        public void reload() {
+            try {
+                loadFromDisk();
+                DimensionConfigParser.invalidateCache();
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException("Failed to reload " + configFile, e);
+            }
+        }
+
         public void save() {
             try {
                 Files.createDirectories(configFile.getParent());
