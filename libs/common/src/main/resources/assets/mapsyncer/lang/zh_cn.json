@@ -8,6 +8,7 @@
   "mapsyncer.sync.hash_computing": "正在扫描本地地图状态...",
   "mapsyncer.sync.hash_progress": "扫描本地地图: %d/%d (%d%%)",
   "mapsyncer.sync.hash_scan_failed": "本地地图扫描失败，同步已取消，请稍后重试",
+  "mapsyncer.sync.metadata_too_large": "本地地图元数据超出同步上限，已取消请求。请按维度尝试同步。",
   "mapsyncer.sync.hash_scan_partial": "本地地图扫描失败（%d 个文件出错），同步已取消",
   "mapsyncer.sync.server_timeout": "服务端繁忙，同步已中断，请稍后重试",
   "mapsyncer.sync.cancelled": "同步已取消",

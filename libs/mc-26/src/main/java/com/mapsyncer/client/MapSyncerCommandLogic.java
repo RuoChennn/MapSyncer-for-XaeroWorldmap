@@ -290,6 +290,18 @@ public class MapSyncerCommandLogic {
 
         LOGGER.debug("Sending sync request with {} entries (serverDir={})", metaMap.size(), serverDir);
 
+        SyncRequestPayload[] parts;
+        try {
+            parts = SyncRequestPayload.split(metaMap, syncAll,
+                    syncAll ? "" : (xaeroDim != null ? xaeroDim : ""), silent);
+        } catch (IllegalArgumentException e) {
+            LOGGER.warn("Sync request skipped: {}", e.getMessage());
+            AutoSyncManager.markComplete();
+            AutoSyncManager.clearPeriodicSync();
+            ClientMessageHelper.sendChatMessage(ChatUtils.error("mapsyncer.sync.metadata_too_large"));
+            return;
+        }
+
         if (tsCache != null) {
             Set<String> dimensions = new HashSet<>();
             if (syncAll) {
@@ -301,8 +313,6 @@ public class MapSyncerCommandLogic {
             tsCache.markSyncStart(dimensions, command);
         }
 
-        SyncRequestPayload[] parts = SyncRequestPayload.split(metaMap, syncAll,
-                syncAll ? "" : (xaeroDim != null ? xaeroDim : ""), silent);
         for (SyncRequestPayload part : parts) {
             NetworkManager.sendToServer(part);
         }

@@ -20,6 +20,15 @@ public final class SyncFeatureRegression {
         checks++;
         if (!value) throw new AssertionError(message);
     }
+    private static boolean refusesMetadata(Map<String, ClientMeta> meta) {
+        try {
+            SyncRequestPayload.split(meta, false, "pack$moon");
+            return false;
+        } catch (IllegalArgumentException expected) {
+            return true;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Path fixtures = Path.of(args[0]).toAbsolutePath();
         Files.createDirectories(fixtures);
@@ -78,12 +87,11 @@ public final class SyncFeatureRegression {
         check(!new SyncRequestPayload(Map.of(), -1, 2).hasValidPartBounds(), "negative part index");
         check(!new SyncRequestPayload(Map.of(), 0, Integer.MAX_VALUE).hasValidPartBounds(), "unbounded part count");
         check(!new SyncRequestPayload(Map.of(), 2, 2).hasValidPartBounds(), "out of range index");
-        var oversizedKey = SyncRequestPayload.split(Map.of("x".repeat(513), new ClientMeta(0, "01234567")), false, "pack$moon");
-        check(oversizedKey.length == 1 && oversizedKey[0].clientMeta().isEmpty(), "oversized key must safely request full eligible data");
+        check(refusesMetadata(Map.of("x".repeat(513), new ClientMeta(0, "01234567"))),
+                "oversized key must not turn into an unconditional download");
         Map<String, ClientMeta> longCache = new HashMap<>();
         for (int i = 0; i < 40000; i++) longCache.put("x".repeat(220) + i, new ClientMeta(0, "01234567"));
-        var oversizedCache = SyncRequestPayload.split(longCache, false, "pack$moon");
-        check(oversizedCache.length == 1 && oversizedCache[0].clientMeta().isEmpty(), "metadata character budget must agree with server");
+        check(refusesMetadata(longCache), "oversized metadata must not drop local timestamps");
 
         ByteArrayOutputStream zipped = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(zipped)) {

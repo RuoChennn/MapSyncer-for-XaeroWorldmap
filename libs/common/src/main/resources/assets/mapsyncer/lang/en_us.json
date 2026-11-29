@@ -8,6 +8,7 @@
   "mapsyncer.sync.hash_computing": "Scanning local map state...",
   "mapsyncer.sync.hash_progress": "Scanning local maps: %d/%d (%d%%)",
   "mapsyncer.sync.hash_scan_failed": "Local map scan failed; sync cancelled. Please try again later.",
+  "mapsyncer.sync.metadata_too_large": "Local map metadata exceeds the sync limit. Request cancelled. Try syncing a single dimension.",
   "mapsyncer.sync.hash_scan_partial": "Local map scan failed (%d file errors); sync cancelled.",
   "mapsyncer.sync.server_timeout": "Server busy; sync interrupted. Please try again later.",
   "mapsyncer.sync.cancelled": "Sync cancelled",

@@ -107,10 +107,8 @@ public class SyncRequestPayload {
 
     public static SyncRequestPayload[] split(Map<String, ClientMeta> metaMap, boolean syncAll, String targetDimension, boolean silent) {
         long requestId = java.util.concurrent.ThreadLocalRandom.current().nextLong();
-        // Metadata is an optimization: an oversized cache can safely use an empty
-        // request, letting the server send its authoritative eligible regions.
         if (metaMap.size() > MAX_META_ENTRIES) {
-            return new SyncRequestPayload[] { new SyncRequestPayload(Map.of(), 0, 0, syncAll, targetDimension, silent, requestId) };
+            throw new IllegalArgumentException("Too many sync metadata entries");
         }
         int largestEntry = ESTIMATED_ENTRY_BYTES;
         long totalChars = 0;
@@ -118,7 +116,7 @@ public class SyncRequestPayload {
             totalChars += entry.getKey().length() + entry.getValue().hash().length();
             if (totalChars > MAX_ASSEMBLED_CHARS || entry.getKey().length() > MAX_META_STRING_LENGTH
                     || entry.getValue().hash().length() > 64) {
-                return new SyncRequestPayload[] { new SyncRequestPayload(Map.of(), 0, 0, syncAll, targetDimension, silent, requestId) };
+                throw new IllegalArgumentException("Sync metadata exceeds the field or character limit");
             }
             largestEntry = Math.max(largestEntry, entry.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8).length
                     + entry.getValue().hash().getBytes(java.nio.charset.StandardCharsets.UTF_8).length + 18);
@@ -133,7 +131,7 @@ public class SyncRequestPayload {
         List<Map.Entry<String, ClientMeta>> entries = new ArrayList<>(metaMap.entrySet());
         int totalParts = (entries.size() + maxEntriesPerPart - 1) / maxEntriesPerPart;
         if (totalParts > MAX_PARTS) {
-            return new SyncRequestPayload[] { new SyncRequestPayload(Map.of(), 0, 0, syncAll, targetDimension, silent, requestId) };
+            throw new IllegalArgumentException("Sync metadata exceeds the fragment limit");
         }
         SyncRequestPayload[] parts = new SyncRequestPayload[totalParts];
 
