@@ -138,7 +138,7 @@ public class ClientHashManager {
         try {
             Path root = findServerDir(mapDir);
             ClientTimestampCache cache = root == null ? null : ClientTimestampCache.getInstance(root);
-            MetaScanResult result = computeMetaForSyncWorker(mapDir, false, root, cache);
+            MetaScanResult result = computeMetaForSyncWorker(mapDir, false, root, cache, null);
             if (!result.isSuccess()) {
                 throw new IllegalStateException("Hash scan failed: " + result.failureReason());
             }
@@ -155,13 +155,17 @@ public class ClientHashManager {
      * @param onComplete 完成回调（在后台线程调用，调用方应调度到主线程后再发网络包）
      */
     public static void computeMetaForSyncAsync(Path mapDir, Consumer<MetaScanResult> onComplete) {
-        final Path root = findServerDir(mapDir);
+        computeMetaForSyncAsync(mapDir, null, onComplete);
+    }
+
+    static void computeMetaForSyncAsync(Path mapDir, ClientMapTargets targets, Consumer<MetaScanResult> onComplete) {
+        final Path root = targets != null ? targets.root() : findServerDir(mapDir);
         final ClientTimestampCache cache = root == null ? null : ClientTimestampCache.getInstance(root);
         final int generation = ClientSyncSession.get().generation();
         poolUsers.incrementAndGet();
         getSharedPool().submit(() -> {
             try {
-                onComplete.accept(computeMetaForSyncWorker(mapDir, true, root, cache));
+                onComplete.accept(computeMetaForSyncWorker(mapDir, true, root, cache, targets));
             } catch (Exception e) {
                 LOGGER.error("Failed to compute hashes asynchronously", e);
                 onComplete.accept(MetaScanResult.failure("async_error", 0));
@@ -173,7 +177,7 @@ public class ClientHashManager {
     }
 
     private static MetaScanResult computeMetaForSyncWorker(Path mapDir, boolean reportProgress,
-            Path serverDir, ClientTimestampCache tsCache) {
+            Path serverDir, ClientTimestampCache tsCache, ClientMapTargets targets) {
         Map<String, ClientMeta> metaMap = new ConcurrentHashMap<>();
 
         if (mapDir == null || !Files.exists(mapDir)) {
@@ -196,6 +200,7 @@ public class ClientHashManager {
         java.util.List<Path> zipFiles;
         try (Stream<Path> walk = Files.walk(mapDir)) {
             zipFiles = walk.filter(p -> p.toString().endsWith(".zip"))
+                    .filter(p -> targets == null || targets.includes(p))
                     .toList();
         } catch (IOException e) {
             LOGGER.error("Failed to walk map directory {}", mapDir, e);
@@ -224,6 +229,20 @@ public class ClientHashManager {
 
                                     String relativePath = buildRelativePath(zipPath, serverDir);
                                     TimestampHashEntry cached = cachedTimestamps.get(relativePath);
+                                    if (targets != null) {
+                                        String dimension = targets.root().relativize(zipPath).getName(0).toString();
+                                        String scopedKey = ClientMapTargets.cacheKey(targets.folders().get(dimension), relativePath);
+                                        TimestampHashEntry scoped = cachedTimestamps.get(scopedKey);
+                                        if (scoped != null) {
+                                            cached = scoped;
+                                        } else if (cached != null) {
+                                            // Legacy metadata lacks a folder. Trust its timestamp only for matching bytes.
+                                            String actualHash = resolveSyncHash(zipPath, null);
+                                            if (!actualHash.equals(cached.hash())) {
+                                                cached = new TimestampHashEntry(0, actualHash);
+                                            }
+                                        }
+                                    }
                                     if (cached == null) {
                                         // Xaero 本地生成、尚未由 MapSyncer 同步过的文件不能上报，
                                         // 否则其较新的文件时间会触发服务端 timestamp skip，
@@ -264,7 +283,9 @@ public class ClientHashManager {
             return MetaScanResult.failure("partial_error", failedFiles.get());
         }
 
-        addMissingCacheEntries(metaMap, cachedTimestamps, collectDimPrefixes(mapDir, serverDir));
+        if (targets == null) {
+            addMissingCacheEntries(metaMap, cachedTimestamps, collectDimPrefixes(mapDir, serverDir));
+        }
 
         LOGGER.info("Found {} regions with metadata", metaMap.size());
 

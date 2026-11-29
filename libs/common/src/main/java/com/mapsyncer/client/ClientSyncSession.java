@@ -15,6 +15,7 @@ public final class ClientSyncSession {
     public static final long STALE_TIMEOUT_MS = 10 * 60 * 1000L;
 
     private volatile int generation = 0;
+    private volatile ClientMapTargets mapTargets;
     private volatile SyncPhase phase = SyncPhase.IDLE;
     private volatile long startedAt = 0;
     private volatile boolean reflectionFailed = false;
@@ -27,6 +28,14 @@ public final class ClientSyncSession {
 
     public static ClientSyncSession get() {
         return INSTANCE;
+    }
+
+    ClientMapTargets mapTargets() {
+        return mapTargets;
+    }
+
+    void setMapTargets(ClientMapTargets mapTargets) {
+        this.mapTargets = mapTargets;
     }
 
     public int generation() {
@@ -78,6 +87,7 @@ public final class ClientSyncSession {
     /** 断线或全量清状态时作废已入队 handler */
     public void invalidate() {
         generation++;
+        mapTargets = null;
         resetSession();
     }
 

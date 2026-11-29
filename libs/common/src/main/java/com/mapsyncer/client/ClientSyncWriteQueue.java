@@ -68,8 +68,10 @@ public final class ClientSyncWriteQueue {
                 result = XaeroMapDataHandler.writeChunkData(chunk, serverDir, worldId, integratedHost, selectedMultiworld);
                 if (result != null) {
                     if (tsCache != null) {
+                        Path dimensionDir = serverDir.resolve(chunk.dimension);
+                        String folder = dimensionDir.equals(result.mwDir()) ? "" : result.mwDir().getFileName().toString();
                         tsCache.update(
-                                XaeroMapDataHandler.buildRelativePathForCache(chunk),
+                                ClientMapTargets.cacheKey(folder, XaeroMapDataHandler.buildRelativePathForCache(chunk)),
                                 chunk.timestampSeconds,
                                 result.crc32Hash());
                     }

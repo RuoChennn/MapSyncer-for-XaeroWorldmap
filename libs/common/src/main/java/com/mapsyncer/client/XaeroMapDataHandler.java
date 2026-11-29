@@ -344,7 +344,7 @@ public final class XaeroMapDataHandler {
      * @param dimDir 维度目录（null/）
      * @return 现有的 mw$ 目录路径，如果没有找到返回 null
      */
-    private static Path findExistingMwDir(Path dimDir) {
+    static Path findExistingMwDir(Path dimDir) {
         if (dimDir == null || !dimDir.toFile().exists()) {
             return null;
         }

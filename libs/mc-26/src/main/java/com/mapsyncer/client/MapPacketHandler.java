@@ -99,7 +99,7 @@ public class MapPacketHandler {
     /** 视距外 region 加载队列 — 限速排放，防止 Xaero MapProcessor 队列溢出 OOM */
     private static final ConcurrentLinkedQueue<PendingRegionLoad> pendingRegionLoads = new ConcurrentLinkedQueue<>();
 
-    private record PendingRegionLoad(int regionX, int regionZ, int caveLayer, String dimension) {}
+    private record PendingRegionLoad(int regionX, int regionZ, int caveLayer, String dimension, String folder) {}
 
     private static final RegionPartAssembler regionParts = new RegionPartAssembler();
 
@@ -641,9 +641,9 @@ public class MapPacketHandler {
             }
 
             // 获取时间戳缓存用于同步状态管理
-            Path serverDir = XaeroMapIntegrator.getCurrentServerDirectory();
-            ClientTimestampCache tsCache = serverDir != null && serverDir.toFile().exists()
-                    ? ClientTimestampCache.getInstance(serverDir) : null;
+            ClientMapTargets targets = session.mapTargets();
+            Path serverDir = targets != null ? targets.root() : XaeroMapIntegrator.getCurrentServerDirectory();
+            ClientTimestampCache tsCache = serverDir != null ? ClientTimestampCache.getInstance(serverDir) : null;
 
             // 收到服务端任何响应即确认服务端已安装 MapSyncer
             if (!serverInstalled) {
@@ -733,7 +733,10 @@ public class MapPacketHandler {
 
                 XaeroMapDataHandler.RegionCoord coord = new XaeroMapDataHandler.RegionCoord(
                     assembled.regionX, assembled.regionZ, assembled.caveLayer);
-                boolean shouldProcess = isCurrentDimension(assembled.dimension);
+                String selectedFolder = targets != null ? targets.folder(assembled.dimension, serverWorldId)
+                        : XaeroReflectionHelper.getSelectedMultiworld(assembled.dimension);
+                boolean shouldProcess = isCurrentDimension(assembled.dimension)
+                        && ClientMapTargets.stillSelected(assembled.dimension, selectedFolder);
                 Set<XaeroMapDataHandler.RegionCoord> viewRegionsForLayer =
                     XaeroMapIntegrator.getViewDistanceRegions(assembled.caveLayer);
                 boolean inViewDistance = viewRegionsForLayer.contains(coord);
@@ -750,7 +753,7 @@ public class MapPacketHandler {
 
                 final AtomicInteger applyCounter = pendingWriteApplyCallbacks;
                 applyCounter.incrementAndGet();
-                ClientSyncWriteQueue.submit(assembled, serverDir, serverWorldId, tsCache, mc.hasSingleplayerServer(), com.mapsyncer.platform.XaeroReflectionHelper.getSelectedMultiworld(assembled.dimension), writeResult -> {
+                ClientSyncWriteQueue.submit(assembled, serverDir, serverWorldId, tsCache, mc.hasSingleplayerServer(), selectedFolder, writeResult -> {
                     mc.execute(() -> {
                         try {
                             if (!session.isCurrent(gen)) {
@@ -763,16 +766,19 @@ public class MapPacketHandler {
                                         assembled.regionX, assembled.regionZ, assembled.data.length);
                                 RegionPipelineTracker.onWriteComplete(
                                         assembled.regionX, assembled.regionZ, assembled.caveLayer, false);
-                                if (batchTsCache != null) {
+                                if (batchTsCache != null && selectedFolder != null) {
                                     batchTsCache.remove(
-                                            XaeroMapDataHandler.buildRelativePathForCache(assembled));
+                                            ClientMapTargets.cacheKey(selectedFolder,
+                                                    XaeroMapDataHandler.buildRelativePathForCache(assembled)));
                                 }
                             } else {
                                 lastMwDir = writeResult.mwDir();
                                 writtenRegionKeys.add(partKey(assembled));
                                 if (isCurrentDimension(assembled.dimension)) updatedRegionCoords.add(coord);
 
-                                if (shouldProcess && isCurrentDimension(assembled.dimension) && !session.reflectionFailed()) {
+                                if (shouldProcess && isCurrentDimension(assembled.dimension)
+                                        && ClientMapTargets.stillSelected(assembled.dimension, selectedFolder)
+                                        && !session.reflectionFailed()) {
                                     if (inViewDistance) {
                                         triggerSingleRegionLoad(coord, assembled.caveLayer, true);
                                     } else if (XaeroReflectionHelper.getLeafMapRegion(
@@ -782,7 +788,7 @@ public class MapPacketHandler {
                                         RegionPipelineTracker.onDeferredLoadQueued(
                                                 coord.x(), coord.z(), assembled.caveLayer);
                                         pendingRegionLoads.add(new PendingRegionLoad(
-                                                coord.x(), coord.z(), assembled.caveLayer, assembled.dimension));
+                                                coord.x(), coord.z(), assembled.caveLayer, assembled.dimension, selectedFolder));
                                     }
                                     LOGGER.debug("区域 ({}, {}) layer={} inView={} 已写入并触发加载",
                                             coord.x(), coord.z(), assembled.caveLayer, inViewDistance);
@@ -1169,7 +1175,10 @@ public class MapPacketHandler {
         if (RegionLoadThrottle.isUnlimited(intervalTicks)) {
             PendingRegionLoad pending;
             while ((pending = pendingRegionLoads.poll()) != null) {
-                if (!isCurrentDimension(pending.dimension())) continue;
+                if (!isCurrentDimension(pending.dimension())
+                        || !ClientMapTargets.stillSelected(pending.dimension(), pending.folder())) {
+                    continue;
+                }
                 XaeroMapDataHandler.RegionCoord coord = new XaeroMapDataHandler.RegionCoord(
                     pending.regionX(), pending.regionZ(), pending.caveLayer());
                 triggerSingleRegionLoad(coord, pending.caveLayer(), false);
@@ -1184,7 +1193,8 @@ public class MapPacketHandler {
         }
 
         PendingRegionLoad pending = pendingRegionLoads.poll();
-        if (pending != null && isCurrentDimension(pending.dimension())) {
+        if (pending != null && isCurrentDimension(pending.dimension())
+                && ClientMapTargets.stillSelected(pending.dimension(), pending.folder())) {
             XaeroMapDataHandler.RegionCoord coord = new XaeroMapDataHandler.RegionCoord(
                 pending.regionX(), pending.regionZ(), pending.caveLayer());
             triggerSingleRegionLoad(coord, pending.caveLayer(), false);

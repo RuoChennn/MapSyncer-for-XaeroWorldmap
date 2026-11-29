@@ -41,7 +41,7 @@ public class MapSyncerCommandLogic {
     private static String retryDimensionId = null;
     private static boolean retrySyncAll = false;
     private static boolean retrySilent = false;
-    private static Path retryServerDir = null;
+    private static ClientMapTargets retryTargets = null;
     private static ClientTimestampCache retryTsCache = null;
     private static String retryXaeroDim = null;
     private static Map<String, ClientMeta> retryMetaMap = null;
@@ -207,47 +207,31 @@ public class MapSyncerCommandLogic {
         }
 
         Path serverDir = XaeroMapIntegrator.getCurrentServerDirectory();
-
-        ClientTimestampCache tsCache = serverDir != null && serverDir.toFile().exists()
-                ? ClientTimestampCache.getInstance(serverDir) : null;
-
-        DimensionPathMapping dimMapping = DimensionPathMapping.getInstance();
-        String xaeroDim = syncAll ? null : dimMapping.toXaeroDimension(dimensionId);
-
-        Path scanDir = null;
-        Map<String, ClientMeta> immediateMeta = null;
-
-        if (syncAll) {
-            if (serverDir != null && tsCache != null && tsCache.cacheFileExists()) {
-                scanDir = serverDir;
-            } else {
-                immediateMeta = new java.util.HashMap<>();
-                LOGGER.debug("First sync all, sending empty request");
-            }
-        } else if (tsCache != null && tsCache.cacheFileExists() && tsCache.hasDimensionSynced(xaeroDim)) {
-            Path dimDir = serverDir.resolve(xaeroDim);
-            Path mwDir = findMwDir(dimDir);
-            if (mwDir != null) {
-                scanDir = mwDir;
-            } else {
-                immediateMeta = new java.util.HashMap<>();
-                immediateMeta.put(xaeroDim + "/_placeholder_", new ClientMeta(0, "00000000"));
-                LOGGER.warn("Dimension {} has cache but no mw$ dir", dimensionId);
-            }
-        } else {
-            immediateMeta = new java.util.HashMap<>();
-            immediateMeta.put(xaeroDim + "/_placeholder_", new ClientMeta(0, "00000000"));
-            LOGGER.debug("First sync for {}", dimensionId);
-        }
-
-        if (immediateMeta != null) {
-            dispatchSyncRequest(mc, dimensionId, syncAll, serverDir, tsCache, xaeroDim, immediateMeta, silent);
+        if (serverDir == null) {
+            ClientMessageHelper.sendChatMessage(ChatUtils.error("mapsyncer.sync.hash_scan_failed"));
             return;
         }
+        ClientMapTargets targets;
+        try {
+            targets = ClientMapTargets.capture(serverDir);
+        } catch (IOException | java.nio.file.DirectoryIteratorException e) {
+            LOGGER.warn("Cannot capture the selected Xaero folders", e);
+            ClientMessageHelper.sendChatMessage(ChatUtils.error("mapsyncer.sync.hash_scan_failed"));
+            return;
+        }
+        ClientTimestampCache tsCache = ClientTimestampCache.getInstance(targets.root());
+        String xaeroDim = syncAll ? null : DimensionPathMapping.getInstance().toXaeroDimension(dimensionId);
+        if (!tsCache.cacheFileExists()) {
+            Map<String, ClientMeta> initialMeta = syncAll ? Map.of()
+                    : Map.of(xaeroDim + "/_placeholder_", new ClientMeta(0, "00000000"));
+            dispatchSyncRequest(mc, dimensionId, syncAll, targets, tsCache, xaeroDim, initialMeta, silent);
+            return;
+        }
+        Path scanDir = syncAll ? targets.root() : targets.root().resolve(xaeroDim);
 
         final int hashGeneration = ClientSyncSession.get().generation();
         final var hashConnection = mc.getConnection();
-        ClientHashManager.computeMetaForSyncAsync(scanDir, result ->
+        ClientHashManager.computeMetaForSyncAsync(scanDir, targets, result ->
                 mc.execute(() -> {
                     if (mc.player == null || mc.getConnection() != hashConnection
                             || !ClientSyncSession.get().isCurrent(hashGeneration)) {
@@ -264,12 +248,12 @@ public class MapSyncerCommandLogic {
                         return;
                     }
                     LOGGER.debug("Sync hash scan complete: {} entries", result.meta().size());
-                    dispatchSyncRequest(mc, dimensionId, syncAll, serverDir, tsCache, xaeroDim, result.meta(), silent);
+                    dispatchSyncRequest(mc, dimensionId, syncAll, targets, tsCache, xaeroDim, result.meta(), silent);
                 }));
     }
 
     private static void dispatchSyncRequest(Minecraft mc, String dimensionId, boolean syncAll,
-            Path serverDir, ClientTimestampCache tsCache, String xaeroDim,
+            ClientMapTargets targets, ClientTimestampCache tsCache, String xaeroDim,
             Map<String, ClientMeta> metaMap, boolean silent) {
         if (XaeroMapIntegrator.rejectHostSync(silent)) return;
         if (MapPacketHandler.isSyncInProgress()) {
@@ -283,12 +267,12 @@ public class MapSyncerCommandLogic {
         retryDimensionId = dimensionId;
         retrySyncAll = syncAll;
         retrySilent = silent;
-        retryServerDir = serverDir;
+        retryTargets = targets;
         retryTsCache = tsCache;
         retryXaeroDim = xaeroDim;
         retryMetaMap = metaMap;
 
-        LOGGER.debug("Sending sync request with {} entries (serverDir={})", metaMap.size(), serverDir);
+        LOGGER.debug("Sending sync request with {} entries (serverDir={})", metaMap.size(), targets.root());
 
         SyncRequestPayload[] parts;
         try {
@@ -313,6 +297,7 @@ public class MapSyncerCommandLogic {
             tsCache.markSyncStart(dimensions, command);
         }
 
+        ClientSyncSession.get().setMapTargets(targets);
         for (SyncRequestPayload part : parts) {
             NetworkManager.sendToServer(part);
         }
@@ -330,7 +315,7 @@ public class MapSyncerCommandLogic {
         if (mc.player == null) {
             return;
         }
-        if (retryMetaMap == null || retryServerDir == null) {
+        if (retryMetaMap == null || retryTargets == null) {
             LOGGER.debug("No previous sync request to retry");
             return;
         }
@@ -347,7 +332,7 @@ public class MapSyncerCommandLogic {
         retryCount++;
         SyncProgressTracker.cancelTracking();
         LOGGER.info("Retrying sync request ({}/{})", retryCount, MAX_SYNC_RETRY);
-        dispatchSyncRequest(mc, retryDimensionId, retrySyncAll, retryServerDir,
+        dispatchSyncRequest(mc, retryDimensionId, retrySyncAll, retryTargets,
                 retryTsCache, retryXaeroDim, retryMetaMap, retrySilent);
     }
 
