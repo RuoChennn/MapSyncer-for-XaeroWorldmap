@@ -12,7 +12,6 @@ import com.mapsyncer.util.PropertiesCacheIO.TimestampHashEntry;
 import com.mapsyncer.util.ChatUtils;
 import com.mapsyncer.util.DimensionApiHelper;
 import com.mapsyncer.util.DimensionPathMapping;
-import com.mapsyncer.util.HashUtils;
 import com.mapsyncer.util.PlayerLevelApiHelper;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -905,25 +904,13 @@ public class ServerSyncHandlerLogic {
      * 从缓存目录发现所有含 region 数据的维度（首次 sync all 时 clientMeta 为空）。
      */
     private static Set<String> discoverDimensionsFromCache(Path cacheDir) {
-        Set<String> dims = new HashSet<>();
-        if (!Files.exists(cacheDir)) {
-            return dims;
-        }
         try (Stream<Path> topLevel = Files.list(cacheDir)) {
-            topLevel.filter(Files::isDirectory).forEach(dimDir -> {
-                String xaeroDim = dimDir.getFileName().toString();
-                try (Stream<Path> stream = Files.walk(dimDir)) {
-                    if (stream.anyMatch(p -> p.toString().endsWith(".zip"))) {
-                        dims.add(xaeroDim);
-                    }
-                } catch (IOException e) {
-                    LOGGER.warn("Failed to walk dimension {} cache", xaeroDim, e);
-                }
-            });
-        } catch (IOException e) {
+            return new java.util.HashSet<>(topLevel.filter(Files::isDirectory)
+                    .map(path -> path.getFileName().toString()).toList());
+        } catch (IOException | java.io.UncheckedIOException e) {
             LOGGER.warn("Failed to list cache directory", e);
+            return Set.of();
         }
-        return dims;
     }
 
     /**
@@ -942,9 +929,6 @@ public class ServerSyncHandlerLogic {
         ServerMapCache.Snapshot cacheLayout = ServerMapCache.snapshot();
         Path cacheDir = cacheLayout.root();
         GenerationCache genCache = cacheLayout.sharedXaero() ? null : GenerationCache.getInstance(cacheDir);
-        if (genCache != null) genCache.pruneInvalidEntries(cacheDir);
-        // Xaero 自身写入不会更新 MapSyncer 元数据，直接按实际文件计算，避免旧哈希屏蔽新地图。
-        Map<String, TimestampHashEntry> serverCache = genCache == null ? Map.of() : genCache.getAll();
         List<Path> sharedFiles = List.of();
         Set<String> sharedDimensions = new HashSet<>();
         if (cacheLayout.sharedXaero()) {
@@ -995,10 +979,10 @@ public class ServerSyncHandlerLogic {
         requestedDimensions.removeIf(dimension -> !DimensionPathMapping.isSafeXaeroFolder(dimension));
         LOGGER.debug("Requested dimensions (Xaero format): {}", requestedDimensions);
 
-        Set<String> skippedDimensions = new HashSet<>();
         DimensionPathMapping dimMapping = DimensionPathMapping.getInstance();
         boolean hasValidDimension = false;
         boolean alreadyNotifiedMissingDim = false;
+        List<Path> allZipPaths = new ArrayList<>(sharedFiles);
 
         for (String xaeroDim : requestedDimensions) {
             Path dimCacheDir = cacheDir.resolve(xaeroDim);
@@ -1006,11 +990,11 @@ public class ServerSyncHandlerLogic {
                 hasValidDimension = true;
             } else if (!cacheLayout.sharedXaero() && Files.exists(dimCacheDir) && dimCacheDir.toFile().isDirectory()) {
                 try (Stream<Path> stream = Files.walk(dimCacheDir)) {
-                    boolean hasZipFiles = stream.anyMatch(p -> p.toString().endsWith(".zip"));
-                    if (hasZipFiles) {
-                        hasValidDimension = true;
-                    }
-                } catch (IOException e) {
+                    List<Path> dimensionFiles = stream.filter(Files::isRegularFile)
+                            .filter(p -> p.getFileName().toString().endsWith(".zip")).toList();
+                    allZipPaths.addAll(dimensionFiles);
+                    hasValidDimension |= !dimensionFiles.isEmpty();
+                } catch (IOException | java.io.UncheckedIOException e) {
                     LOGGER.warn("Failed to check dimension {} cache directory", xaeroDim, e);
                 }
             } else if (!syncAll && !cacheLayout.sharedXaero()) {
@@ -1060,96 +1044,65 @@ public class ServerSyncHandlerLogic {
         List<RegionSyncInfo> regionsToSync = new ArrayList<>();
 
         Path absCacheDir = cacheDir.toAbsolutePath().normalize();
-        List<Path> allZipPaths;
-        if (cacheLayout.sharedXaero()) {
-            allZipPaths = sharedFiles;
-        } else {
-            try (Stream<Path> stream = Files.walk(absCacheDir)) {
-                allZipPaths = stream.filter(p -> p.toString().endsWith(".zip")).toList();
-            } catch (IOException e) {
-                LOGGER.error("Failed to walk cache directory", e);
-                allZipPaths = List.of();
+        boolean removedInvalidIndexEntry = false;
+        for (Path zipPath : allZipPaths) {
+            if (!isSyncStillActive(playerId, syncVersion)) {
+                finalizePlayerSync(server, playerId, syncVersion);
+                return;
             }
-        }
+            String normalizedPath;
+            if (cacheLayout.sharedXaero()) {
+                normalizedPath = cacheLayout.regionKey(zipPath);
+            } else {
+                String relativePath = absCacheDir.relativize(zipPath).toString().replace('\\', '/');
+                normalizedPath = stripMwWorldId(relativePath.substring(0, relativePath.length() - 4));
+            }
+            if (normalizedPath == null) {
+                continue;
+            }
+            int delimiter = normalizedPath.indexOf('/');
+            if (delimiter < 0) {
+                continue;
+            }
+            String dimension = dimMapping.toXaeroDimension(normalizedPath.substring(0, delimiter));
+            if (!requestedDimensions.contains(dimension)) {
+                continue;
+            }
+            normalizedPath = dimension + normalizedPath.substring(delimiter);
+            RegionSyncInfo candidate = parseRegionInfo(zipPath, normalizedPath, 0);
+            if (candidate == null || !radiusPolicy.allows(dimension, candidate.regionX(), candidate.regionZ())) {
+                continue;
+            }
 
-        Set<String> eligibleRegionPaths = new HashSet<>();
-        allZipPaths.forEach(zipPath -> {
-                        String relativePath = absCacheDir.relativize(zipPath).toString();
-                        String normalizedPath = relativePath.replace(".zip", "").replace("\\", "/");
-                        normalizedPath = cacheLayout.sharedXaero() ? cacheLayout.regionKey(zipPath)
-                                : stripMwWorldId(normalizedPath);
-
-                        String[] parts = normalizedPath.split("[/\\\\]");
-                        String xaeroDimName = parts.length > 1 ? parts[0] : "unknown";
-
-                        String normalizedXaeroDim = dimMapping.toXaeroDimension(xaeroDimName);
-                        if (!normalizedXaeroDim.equals(xaeroDimName)) {
-                            normalizedPath = normalizedXaeroDim + normalizedPath.substring(xaeroDimName.length());
-                        }
-
-                        if (!requestedDimensions.contains(normalizedXaeroDim)) {
-                            if (!skippedDimensions.contains(normalizedXaeroDim)) {
-                                skippedDimensions.add(normalizedXaeroDim);
-                                LOGGER.debug("Skipping dimension {}: not requested", normalizedXaeroDim);
-                            }
-                            return;
-                        }
-
-                        RegionSyncInfo candidate = parseRegionInfo(zipPath, normalizedPath, 0);
-                        if (candidate == null || !radiusPolicy.allows(candidate.dimension(), candidate.regionX(), candidate.regionZ())) {
-                            return;
-                        }
-
-                        TimestampHashEntry serverMeta = serverCache.get(normalizedPath);
-                        ClientMeta clientMetaEntry = clientMeta.get(normalizedPath);
-
-                        if (!HashUtils.isValidRegionZip(zipPath)) {
-                            if (serverMeta != null && genCache != null) {
-                                genCache.remove(normalizedPath);
-                            }
-                            return;
-                        }
-                        eligibleRegionPaths.add(normalizedPath);
-
-                        String serverHash;
-                        long timestamp;
-                        if (serverMeta == null) {
-                            try {
-                                if (cacheLayout.sharedXaero()) {
-                                    TimestampHashEntry actual = cacheLayout.metadata(zipPath);
-                                    serverHash = actual.hash();
-                                    timestamp = actual.timestampSeconds();
-                                } else {
-                                    serverHash = HashUtils.computeFileHash(zipPath);
-                                    timestamp = System.currentTimeMillis() / 1000;
-                                }
-                            } catch (IOException e) {
-                                LOGGER.debug("Map changed during sync scan: {}", zipPath, e);
-                                return;
-                            }
-                        } else {
-                            serverHash = serverMeta.hash();
-                            timestamp = serverMeta.timestampSeconds();
-                        }
-
-                        if (RegionSyncPolicy.shouldTransfer(serverHash, timestamp, clientMetaEntry)) {
-                            RegionSyncInfo info = parseRegionInfo(zipPath, normalizedPath, timestamp);
-                            if (info != null) {
-                                regionsToSync.add(info);
-                            }
-                        }
-                    });
-
-        if (genCache != null) genCache.save();
-
-        for (Map.Entry<String, TimestampHashEntry> entry : serverCache.entrySet()) {
-            if (!eligibleRegionPaths.contains(entry.getKey())) continue;
-            ClientMeta cm = clientMeta.get(entry.getKey());
-            if (cm != null && entry.getValue().hash().equals(cm.hash())) {
+            TimestampHashEntry indexed = genCache == null ? null : genCache.getMeta(normalizedPath);
+            TimestampHashEntry actual;
+            try {
+                actual = SyncRegionFiles.inspect(zipPath);
+            } catch (IOException e) {
+                LOGGER.debug("Unable to inspect region ZIP {}", zipPath, e);
+                continue;
+            }
+            if (actual == null) {
+                if (indexed != null) {
+                    genCache.remove(normalizedPath);
+                    removedInvalidIndexEntry = true;
+                }
+                continue;
+            }
+            long timestamp = indexed != null && indexed.hash().equals(actual.hash())
+                    ? indexed.timestampSeconds() : actual.timestampSeconds();
+            ClientMeta known = clientMeta.get(normalizedPath);
+            if (RegionSyncPolicy.shouldTransfer(actual.hash(), timestamp, known)) {
+                regionsToSync.add(new RegionSyncInfo(zipPath, normalizedPath, timestamp,
+                        candidate.regionX(), candidate.regionZ(), dimension, candidate.caveLayer()));
+            } else if (known != null && actual.hash().equals(known.hash())) {
                 hashMatchCount++;
-            } else if (cm != null && cm.timestampSeconds() >= entry.getValue().timestampSeconds()) {
+            } else {
                 timestampSkipCount++;
             }
+        }
+        if (removedInvalidIndexEntry) {
+            genCache.save();
         }
 
         int total = regionsToSync.size();
@@ -1361,10 +1314,10 @@ public class ServerSyncHandlerLogic {
      * @return ChunkMapData，如果读取失败返回 null
      */
     private static ChunkMapData readRegionData(RegionSyncInfo info) {
-        try (var stream = Files.newInputStream(info.zipPath())) {
-            byte[] data = stream.readNBytes(ChunkMapData.MAX_REGION_BYTES + 1);
-            if (data.length == 0 || data.length > ChunkMapData.MAX_REGION_BYTES) {
-                LOGGER.warn("Region ZIP is empty or exceeds the sync byte limit: {}", info.zipPath());
+        try {
+            byte[] data = SyncRegionFiles.readZip(info.zipPath());
+            if (data == null) {
+                LOGGER.warn("Invalid or oversized region ZIP: {}", info.zipPath());
                 return null;
             }
             return new ChunkMapData(info.regionX(), info.regionZ(), info.dimension(),
@@ -1381,6 +1334,7 @@ public class ServerSyncHandlerLogic {
      * 在服务器停止时调用，防止内存泄漏。
      */
     public static void cleanup() {
+        SyncRegionFiles.clear();
         for (Thread thread : syncThreads.values()) {
             if (thread != null && thread.isAlive()) {
                 thread.interrupt();
