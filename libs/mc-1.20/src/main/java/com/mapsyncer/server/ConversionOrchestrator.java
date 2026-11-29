@@ -174,49 +174,6 @@ public class ConversionOrchestrator {
     }
 
     /**
-     * 清除维度缓存目录
-     *
-     * @param dimCacheDir 维度缓存目录路径
-     */
-    private static void clearDimensionCache(Path dimCacheDir) {
-        if (!Files.exists(dimCacheDir)) {
-            LOGGER.info("No existing cache to clear for dimension: {}", dimCacheDir);
-            return;
-        }
-
-        try {
-            try (var files = Files.walk(dimCacheDir)) {
-                files.sorted((a, b) -> -a.compareTo(b))
-                        .forEach(path -> {
-                            try {
-                                Files.deleteIfExists(path);
-                                LOGGER.debug("Deleted: {}", path);
-                            } catch (IOException e) {
-                                LOGGER.warn("Failed to delete: {}", path);
-                            }
-                        });
-            }
-            LOGGER.info("Cleared cache directory: {}", dimCacheDir);
-        } catch (IOException e) {
-            LOGGER.error("Failed to clear dimension cache: {}", dimCacheDir, e);
-        }
-    }
-
-    /**
-     * 清除 GenerationCache 中指定维度的记录。
-     *
-     * @param xaeroDimName Xaero 格式的维度名（如 null, DIM-1, DIM1, namespace$path）
-     */
-    private static void clearGenerationCacheEntries(String xaeroDimName) {
-        int removed = GenerationCache.getInstance(getCacheDir()).removeByPrefix(xaeroDimName + "/");
-        if (removed > 0) {
-            LOGGER.debug("Cleared {} generation_cache entries for dimension: {}", removed, xaeroDimName);
-        } else {
-            LOGGER.debug("No generation_cache entries found for dimension: {}", xaeroDimName);
-        }
-    }
-
-    /**
      * 获取或初始化时间戳缓存
      *
      * @return MCA时间戳缓存实例
@@ -254,7 +211,7 @@ public class ConversionOrchestrator {
         LOGGER.info("Starting conversion of {} regions across {} dimensions", totalCount, allRegions.size());
         try {
             for (DimensionRegions dimRegions : allRegions) {
-                convertDimension(server, dimRegions, false);
+                convertDimension(server, dimRegions, null);
             }
         } finally {
             isRunning.set(false);
@@ -295,7 +252,7 @@ public class ConversionOrchestrator {
         totalCount = regions.size();
         currentDimension = dimKey;
         try {
-            convertDimension(server, new DimensionRegions(dimKey, regions, scanResult.skippedEmptyCount(), scanResult.fileEntries()), false);
+            convertDimension(server, new DimensionRegions(dimKey, regions, scanResult.skippedEmptyCount(), scanResult.fileEntries()), null);
         } finally {
             isRunning.set(false);
             currentStatus = "completed";
@@ -321,42 +278,52 @@ public class ConversionOrchestrator {
         skippedCount.set(0);
         convertedCountAtomic.set(0);
         skippedEmptyContentCount.set(0);
-        ResourceKey<Level> dimKey = parseDimensionId(dimensionId, server);
-        if (dimKey == null) { LOGGER.error("Unknown dimension: {}", dimensionId); isRunning.set(false); return true; }
-        ServerLevel level = server.getLevel(dimKey);
-        if (level == null) { LOGGER.error("Level not loaded for dimension: {}", dimensionId); isRunning.set(false); return true; }
-
-        // 强制生成前先清除该维度的缓存目录和 generation_cache 记录
-        String fullDimId = dimKey.location().toString(); // 完整维度 ID（包含 namespace）
-        String xaeroDimName = DimensionPathMapping.getInstance().toXaeroDimension(fullDimId);
-        Path dimCacheDir = getDimensionCacheDir(xaeroDimName);
-        if (ServerMapCache.snapshot().sharedXaero()) {
-            try {
-                ServerMapCache.snapshot().clearDimensionRegions(xaeroDimName);
-            } catch (IOException e) {
-                LOGGER.error("Failed to clear selected Xaero regions: {}", dimCacheDir, e);
-                isRunning.set(false);
+        try {
+            ResourceKey<Level> dimKey = parseDimensionId(dimensionId, server);
+            ServerLevel level = dimKey == null ? null : server.getLevel(dimKey);
+            Path regionDir = level == null ? null : RegionScanner.getRegionDir(level);
+            if (regionDir == null) {
+                LOGGER.warn("Cannot force-convert dimension {} without its region directory", dimensionId);
                 return false;
             }
-        } else {
-            clearDimensionCache(dimCacheDir);
-        }
-        clearGenerationCacheEntries(xaeroDimName);
+            RegionScanner.RegionScanResult scan = RegionScanner.scanRegionDirectoryForForce(regionDir);
+            if (scan.regions().isEmpty()) {
+                LOGGER.warn("No regions to force-convert in {}", dimensionId);
+                return false;
+            }
 
-        // Note: caller handles saveEverything on server thread before invoking this method.
-
-        RegionScanner.RegionScanResult scanResult = RegionScanner.scanDimension(level);
-        List<RegionCoords> regions = scanResult.regions();
-        totalCount = regions.size();
-        currentDimension = dimKey;
-        try {
-            convertDimension(server, new DimensionRegions(dimKey, regions, scanResult.skippedEmptyCount(), scanResult.fileEntries()), true);
+            String fullDimId = com.mapsyncer.util.DimensionApiHelper.getDimId(dimKey);
+            String xaeroDimension = DimensionPathMapping.getInstance().toXaeroDimension(fullDimId);
+            ServerMapCache.Snapshot layout = ServerMapCache.snapshot();
+            currentDimension = dimKey;
+            try (ForcedMapOutput staged = new ForcedMapOutput(layout.root())) {
+                boolean converted;
+                try {
+                    converted = convertDimension(server,
+                            new DimensionRegions(dimKey, scan.regions(), scan.skippedEmptyCount(), scan.fileEntries()),
+                            staged.output());
+                } finally {
+                    shutdownExecutor();
+                }
+                if (!converted) {
+                    return false;
+                }
+                var newIndex = staged.publish(layout.dimensionDirectory(xaeroDimension), xaeroDimension, !layout.sharedXaero());
+                GenerationCache.getInstance(layout.root()).replaceDimension(xaeroDimension, newIndex);
+                McaTimestampCache mcaCache = McaTimestampCache.getInstance(layout.root());
+                for (var source : scan.fileEntries()) {
+                    mcaCache.updateTimestampValue(fullDimId, source.coords().x(), source.coords().z(), source.lastModifiedMillis());
+                }
+                mcaCache.saveCache();
+                return true;
+            }
+        } catch (IOException | RuntimeException e) {
+            LOGGER.error("Forced conversion of {} failed", dimensionId, e);
+            return false;
         } finally {
-            isRunning.set(false);
             currentStatus = "completed";
-            shutdownExecutor();
+            isRunning.set(false);
         }
-        return true;
     }
 
     /**
@@ -485,9 +452,10 @@ public class ConversionOrchestrator {
      * @param dimRegions 维度区域数据
      * @param force 是否强制重新生成
      */
-    private static void convertDimension(MinecraftServer server, DimensionRegions dimRegions, boolean force) {
+    private static boolean convertDimension(MinecraftServer server, DimensionRegions dimRegions, Path forcedOutput) {
+        boolean force = forcedOutput != null;
         ServerLevel level = server.getLevel(dimRegions.dimension());
-        if (level == null) { LOGGER.error("Level not loaded"); return; }
+        if (level == null) { LOGGER.error("Level not loaded"); return false; }
 
         currentDimension = dimRegions.dimension();
         String fullDimId = dimRegions.dimension().location().toString();
@@ -497,11 +465,11 @@ public class ConversionOrchestrator {
 
         String xaeroDimName = DimensionPathMapping.getInstance().toXaeroDimension(fullDimId);
         Path regionDir = RegionScanner.getRegionDir(level);
-        Path baseOutputDir = getDimensionCacheDir(xaeroDimName);
+        Path baseOutputDir = force ? forcedOutput : getDimensionCacheDir(xaeroDimName);
 
         if (regionDir == null) {
             LOGGER.error("Region directory not found for dimension: {}", xaeroDimName);
-            return;
+            return false;
         }
 
         DimensionTypeInfo dimTypeInfo = DimensionTypeHelper.fromDimensionType(level.dimensionType());
@@ -513,15 +481,15 @@ public class ConversionOrchestrator {
             }
         } catch (IOException e) {
             LOGGER.error("Failed to create output directories under: {}", baseOutputDir, e);
-            return;
+            return false;
         }
 
         LOGGER.info("Dimension {}: hasSkylight={}, hasCeiling={}, minY={}, logicalTop={}, passes={}",
             dimPath, dimTypeInfo.hasSkylight(), dimTypeInfo.hasCeiling(),
             dimTypeInfo.minY(), dimTypeInfo.logicalTopY(), passes.size());
 
-        McaTimestampCache mcaCache = getTimestampCache();
-        GenerationCache genCache = GenerationCache.getInstance(getCacheDir());
+        McaTimestampCache mcaCache = force ? null : getTimestampCache();
+        GenerationCache genCache = force ? null : GenerationCache.getInstance(getCacheDir());
         List<RegionCoords> needsUpdate = force ? dimRegions.regions()
             : (!dimRegions.fileEntries().isEmpty()
                 ? mcaCache.classifyUpdates(dimPath, dimRegions.fileEntries())
@@ -545,14 +513,14 @@ public class ConversionOrchestrator {
             executor, needsUpdate, regions, regionDir, baseOutputDir, xaeroDimName, dimPath,
             dimTypeInfo, passes, mcaCache, genCache,
             generationTimeSeconds, failedRegions, true);
-        waitForCompletion(futures, "Region conversion");
+        boolean completed = waitForCompletion(futures, "Region conversion");
 
         if (!force) {
             futures = submitNewRegionTasks(
                 executor, regions, new HashSet<>(needsUpdate), regionDir, baseOutputDir, xaeroDimName, dimPath,
                 dimTypeInfo, passes, mcaCache, genCache,
                 generationTimeSeconds, failedRegions);
-            waitForCompletion(futures, "New region conversion");
+            completed &= waitForCompletion(futures, "New region conversion");
         }
 
         processedCount = processedCountAtomic.get();
@@ -571,8 +539,11 @@ public class ConversionOrchestrator {
         String friendlyName = DimensionPathMapping.getInstance().getFriendlyName(dimRegions.dimension().location().toString());
         completedDimensions.add(friendlyName);
 
-        mcaCache.saveCache();
-        genCache.save();
+        if (!force) {
+            mcaCache.saveCache();
+            genCache.save();
+        }
+        return completed && failedRegions.isEmpty();
     }
 
     /**
@@ -801,7 +772,9 @@ public class ConversionOrchestrator {
 
             try {
                 XaeroWriter.RegionWriteResult writeResult = XaeroWriter.writeRegionFile(outputDir, single);
-                genCache.update(relativePath, generationTimeSeconds, writeResult.crc32Hash());
+                if (genCache != null) {
+                    genCache.update(relativePath, generationTimeSeconds, writeResult.crc32Hash());
+                }
                 anyWritten = true;
                 if (logProgress) {
                     int convertedSoFar = convertedCountAtomic.incrementAndGet();
@@ -816,7 +789,7 @@ public class ConversionOrchestrator {
             }
         }
 
-        if (!anyFailed) {
+        if (!anyFailed && mcaCache != null) {
             mcaCache.updateTimestampValue(dimPath, coords.x(), coords.z(), sourceTimestamp);
         }
         if (anyFailed) {
@@ -832,19 +805,26 @@ public class ConversionOrchestrator {
      * @param futures 任务 Future 列表
      * @param taskName 任务名称（用于日志）
      */
-    private static void waitForCompletion(List<java.util.concurrent.Future<?>> futures, String taskName) {
+    private static boolean waitForCompletion(List<java.util.concurrent.Future<?>> futures, String taskName) {
+        boolean completed = true;
         for (java.util.concurrent.Future<?> future : futures) {
             try {
                 future.get(TimeoutConfig.TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } catch (java.util.concurrent.TimeoutException e) {
+                completed = false;
+                future.cancel(true);
                 LOGGER.warn("{} task timeout", taskName);
             } catch (ExecutionException e) {
+                completed = false;
                 LOGGER.error("{} task failed", taskName, e);
             } catch (InterruptedException e) {
                 LOGGER.error("{} task interrupted", taskName, e);
+                futures.forEach(pending -> pending.cancel(true));
                 Thread.currentThread().interrupt();
+                return false;
             }
         }
+        return completed;
     }
 
     /**

@@ -41,7 +41,9 @@ sources = [
     'libs/common/src/main/java/com/mapsyncer/client/ClientTimestampCache.java',
     'libs/platform-api/src/main/java/com/mapsyncer/network/payload/SyncRequestPayload.java',
     'tests/regression/SyncFeatureRegression.java',
+    'libs/common/src/main/java/com/mapsyncer/server/ForcedMapOutput.java',
     'tests/regression/SharedXaeroCacheRegression.java',
+    'tests/regression/ForcedMapOutputRegression.java',
     'tests/regression/LanSyncRegression.java',
     'libs/common/src/main/java/com/mapsyncer/client/HostMapFileWatcher.java',
     'libs/common/src/main/java/com/mapsyncer/client/HostMapUpdatePolicy.java',
@@ -61,5 +63,7 @@ subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
                 'SharedXaeroCacheRegression', str(fixtures / 'shared-xaero')], check=True, cwd=ROOT)
 subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
                 'LanSyncRegression', str(fixtures / 'lan-host')], check=True, cwd=ROOT)
+subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
+                'com.mapsyncer.server.ForcedMapOutputRegression', str(fixtures / 'forced-map')], check=True, cwd=ROOT)
 subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
                 'HostSilentMapRegression', str(fixtures / 'host-silent')], check=True, cwd=ROOT)

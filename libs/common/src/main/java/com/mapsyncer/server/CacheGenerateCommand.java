@@ -161,7 +161,7 @@ public class CacheGenerateCommand {
                     CacheCommandHandler.getProcessedCount(),
                     CacheCommandHandler.getTotalCount(),
                     CacheCommandHandler.getUpdatedCount()), false);
-        })) {
+        }, () -> ctx.getSource().sendFailure(ChatUtils.error("mapsyncer.generate.force_failed", friendlyName)))) {
             ctx.getSource().sendFailure(ChatUtils.error("mapsyncer.command.conversion_busy"));
             return 0;
         }

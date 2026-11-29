@@ -79,6 +79,7 @@
   "mapsyncer.generate.start_dim": "Starting map generation for dimension: %s",
   "mapsyncer.generate.dim_complete": "Dimension generation completed: %d/%d regions, %d updated",
   "mapsyncer.generate.start_force": "Starting forced map generation for dimension: %s (ignoring cache)",
+  "mapsyncer.generate.force_failed": "Forced generation failed for %s. See the server log for details.",
   "mapsyncer.generate.force_complete": "Forced dimension generation completed: %d/%d regions, %d updated",
   "mapsyncer.generate.in_progress": "Conversion in progress: %d/%d regions - %s",
   "mapsyncer.generate.no_progress": "No conversion in progress",

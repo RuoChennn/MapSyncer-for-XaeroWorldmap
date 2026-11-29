@@ -79,6 +79,7 @@
   "mapsyncer.generate.start_dim": "开始生成维度地图：%s",
   "mapsyncer.generate.dim_complete": "维度生成完成：%d/%d 个区域，本次更新 %d 个",
   "mapsyncer.generate.start_force": "开始强制生成维度地图：%s（忽略缓存）",
+  "mapsyncer.generate.force_failed": "维度 %s 的强制生成失败，详情见服务端日志",
   "mapsyncer.generate.force_complete": "强制维度生成完成：%d/%d 个区域，本次更新 %d 个",
   "mapsyncer.generate.in_progress": "转换进行中：%d/%d 个区域 - %s",
   "mapsyncer.generate.no_progress": "当前无转换任务",

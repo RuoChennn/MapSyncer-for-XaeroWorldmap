@@ -216,8 +216,21 @@ public class RegionScanner {
      * @return 扫描结果（包含region坐标列表和跳过的空文件数量）
      */
     public static RegionScanResult scanRegionDirectory(Path regionDir) {
+        try {
+            return scanRegionDirectory(regionDir, false);
+        } catch (IOException e) {
+            LOGGER.error("Failed to scan region directory: {}", regionDir, e);
+            return new RegionScanResult(List.of(), 0, List.of());
+        }
+    }
+
+    static RegionScanResult scanRegionDirectoryForForce(Path regionDir) throws IOException {
+        return scanRegionDirectory(regionDir, true);
+    }
+
+    private static RegionScanResult scanRegionDirectory(Path regionDir, boolean strict) throws IOException {
         List<RegionCoords> regions = new ArrayList<>();
-        if (!Files.exists(regionDir)) {
+        if (!strict && !Files.exists(regionDir)) {
             return new RegionScanResult(regions, 0, List.of());
         }
 
@@ -227,6 +240,9 @@ public class RegionScanner {
         try (java.nio.file.DirectoryStream<Path> stream = Files.newDirectoryStream(regionDir)) {
             for (Path file : stream) {
                 String fileName = file.getFileName().toString();
+                if (strict && !fileName.endsWith(".mca")) {
+                    continue;
+                }
                 Matcher matcher = REGION_PATTERN.matcher(fileName);
                 if (matcher.matches()) {
                     try {
@@ -237,7 +253,7 @@ public class RegionScanner {
                             LOGGER.debug("Skipping empty MCA file: {} (0 bytes)", fileName);
                             continue;
                         }
-                        if (!McaContentProbe.hasAnyChunk(file)) {
+                        if (!(strict ? McaContentProbe.readHasChunk(file) : McaContentProbe.hasAnyChunk(file))) {
                             skippedEmpty++;
                             LOGGER.debug("Skipping header-only MCA file: {} ({} bytes)", fileName, fileSize);
                             continue;
@@ -249,12 +265,15 @@ public class RegionScanner {
                         fileEntries.add(new RegionFileEntry(
                                 coords, file, attrs.lastModifiedTime().toMillis(), fileSize));
                     } catch (IOException e) {
+                        if (strict) {
+                            throw e;
+                        }
                         LOGGER.warn("Failed to check file attributes for {}", fileName, e);
                     }
                 }
             }
-        } catch (IOException e) {
-            LOGGER.error("Failed to scan region directory: {}", regionDir, e);
+        } catch (java.nio.file.DirectoryIteratorException e) {
+            throw e.getCause();
         }
 
         if (skippedEmpty > 0) {

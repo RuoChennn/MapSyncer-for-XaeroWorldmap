@@ -195,6 +195,11 @@ public class CacheCommandHandler {
      * @return true 任务已提交，false 已有转换任务在运行
      */
     public static boolean generateDimensionForce(MinecraftServer server, String dimensionId, Runnable onSuccess) {
+        return generateDimensionForce(server, dimensionId, onSuccess, null);
+    }
+
+    public static boolean generateDimensionForce(MinecraftServer server, String dimensionId,
+            Runnable onSuccess, Runnable onFailure) {
         if (!isGenerationAllowed(server)) return false;
         if (ConversionOrchestrator.isRunning()) {
             LOGGER.warn("Conversion already in progress, rejecting generateDimensionForce command");
@@ -202,8 +207,10 @@ public class CacheCommandHandler {
         }
         server.saveEverything(false, true, true);
         Thread worker = new Thread(() -> {
-            if (ConversionOrchestrator.generateDimensionForce(server, dimensionId) && onSuccess != null) {
-                onSuccess.run();
+            Runnable callback = ConversionOrchestrator.generateDimensionForce(server, dimensionId)
+                    ? onSuccess : onFailure;
+            if (callback != null) {
+                server.execute(callback);
             }
         }, "xaero-map-generator");
         worker.start();

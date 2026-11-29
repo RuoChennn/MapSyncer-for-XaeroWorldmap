@@ -308,6 +308,14 @@ public class GenerationCache {
         save();
     }
 
+    /** Replaces one dimension index after its files have been published. */
+    public synchronized void replaceDimension(String dimension, Map<String, TimestampHashEntry> entries) {
+        cache.keySet().removeIf(key -> key.startsWith(dimension + "/"));
+        cache.putAll(entries);
+        trimIfOverLimit();
+        save();
+    }
+
     /**
      * 移除以指定前缀开头的所有缓存记录。
      *
