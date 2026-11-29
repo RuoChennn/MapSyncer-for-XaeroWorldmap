@@ -932,13 +932,17 @@ public class MapPacketHandler {
         session.setOutcome(finalOutcome);
         MapSyncerCommandLogic.resetSyncRetry();
 
-        if (!writtenRegionKeys.isEmpty() || failedWrites.get() > 0) {
+        if (totalReceived > 0 || finalOutcome == SyncOutcome.PARTIAL_SUCCESS) {
             XaeroMapDataHandler.recordUpdatedRegionCoords(updatedRegionCoords);
-            SyncProgressTracker.completeWithCount(totalReceived);
+            if (totalReceived > 0) {
+                SyncProgressTracker.completeWithCount(totalReceived);
+            } else {
+                SyncProgressTracker.cancelTracking();
+            }
 
             if (AutoSyncManager.isActive()) {
                 AutoSyncManager.markComplete();
-                if (Minecraft.getInstance().player != null) {
+                if (finalOutcome == SyncOutcome.SUCCESS && Minecraft.getInstance().player != null) {
                     Minecraft.getInstance().player.sendSystemMessage(
                             ChatUtils.success("mapsyncer.autosync.complete"));
                 }

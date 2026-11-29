@@ -1302,6 +1302,8 @@ public class ServerSyncHandlerLogic {
         } else {
             enqueueIfCurrent(server, playerId, syncVersion, player -> {
                 NetworkManager.sendToPlayer(player,
+                        new SyncResponsePayload(List.of(), true, worldId, completeStatus));
+                NetworkManager.sendToPlayer(player,
                         new SyncProgressPayload(finalTotal, finalTotal, "completed"));
                 if (!silent) {
                     sendSyncCompleteMessage(player, finalSentCount, finalFailedCount, finalTotal);
