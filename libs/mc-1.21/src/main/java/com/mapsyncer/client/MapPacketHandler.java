@@ -395,7 +395,7 @@ public class MapPacketHandler {
 
                 final AtomicInteger applyCounter = pendingWriteApplyCallbacks;
                 applyCounter.incrementAndGet();
-                ClientSyncWriteQueue.submit(assembled, serverDir, serverWorldId, tsCache, mc.hasSingleplayerServer(), selectedFolder, writeResult -> {
+                ClientSyncWriteQueue.submit(assembled, serverDir, serverWorldId, tsCache, mc.hasSingleplayerServer(), selectedFolder, gen, writeResult -> {
                     mc.execute(() -> {
                         try {
                             if (!session.isCurrent(gen)) {
@@ -449,7 +449,7 @@ public class MapPacketHandler {
 
                             if (batchPending.decrementAndGet() == 0 && batchTsCache != null
                                     && submittedCount.get() > 0) {
-                                ClientSyncWriteQueue.saveTimestampCacheAsync(batchTsCache);
+                                ClientSyncWriteQueue.saveTimestampCacheAsync(batchTsCache, gen);
                             }
                         } finally {
                             applyCounter.decrementAndGet();

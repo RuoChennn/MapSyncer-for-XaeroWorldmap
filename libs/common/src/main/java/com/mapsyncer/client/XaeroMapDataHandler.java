@@ -172,6 +172,19 @@ public final class XaeroMapDataHandler {
 
     public static RegionWriteResult writeChunkData(ChunkMapData chunk, Path serverDir, int worldId,
             boolean integratedHost, String selectedMultiworld) {
+        return writeChunkData(chunk, serverDir, worldId, integratedHost, selectedMultiworld, (source, result) -> {
+            replaceRegionFile(source, result.outputFile());
+            return true;
+        });
+    }
+
+    @FunctionalInterface
+    interface RegionPublisher {
+        boolean publish(Path source, RegionWriteResult result) throws IOException;
+    }
+
+    static RegionWriteResult writeChunkData(ChunkMapData chunk, Path serverDir, int worldId,
+            boolean integratedHost, String selectedMultiworld, RegionPublisher publisher) {
         String xaeroDim = chunk.dimension;
         if (!com.mapsyncer.util.DimensionPathMapping.isSafeXaeroFolder(xaeroDim)) {
             LOGGER.error("Rejected unsafe map dimension: {}", xaeroDim);
@@ -222,10 +235,14 @@ public final class XaeroMapDataHandler {
                  CheckedOutputStream checkedOut = new CheckedOutputStream(fileOut, crc32)) {
                 checkedOut.write(chunk.data);
             }
-            moveReplacing(tempFile, outputFile);
+            RegionWriteResult result = new RegionWriteResult(mwDir, outputFile, String.format("%08x", crc32.getValue()));
+            if (!publishWithRetry(tempFile, result, publisher)) {
+                return null;
+            }
             tempFile = null;
             LOGGER.debug("Wrote map file: {} (layer={}, {} bytes)", outputFile,
                 chunk.isSurfaceLayer() ? "surface" : chunk.caveLayer, chunk.data.length);
+            return result;
         } catch (IOException e) {
             LOGGER.error("Failed to write map file: {}", outputFile, e);
             return null;
@@ -239,7 +256,6 @@ public final class XaeroMapDataHandler {
             }
         }
 
-        return new RegionWriteResult(mwDir, outputFile, String.format("%08x", crc32.getValue()));
     }
 
     /** Xaero 的用户自定义多世界名称不要求 mw$ 前缀，但必须是单个安全目录名。 */
@@ -252,18 +268,17 @@ public final class XaeroMapDataHandler {
     /**
      * 替换最终 zip。Windows 上 Xaero 可能短暂持有目标文件，做有限次重试。
      */
-    private static void moveReplacing(Path source, Path target) throws IOException {
+    private static boolean publishWithRetry(Path source, RegionWriteResult result, RegionPublisher publisher) throws IOException {
         final int maxAttempts = 8;
         for (int attempt = 1; ; attempt++) {
             try {
-                Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
-                return;
+                return publisher.publish(source, result);
             } catch (IOException e) {
                 if (attempt >= maxAttempts || !Files.exists(source)) {
                     throw e;
                 }
                 LOGGER.debug("Retrying map file replace (attempt {}/{}): {} -> {}",
-                        attempt, maxAttempts, source, target);
+                        attempt, maxAttempts, source, result.outputFile());
                 try {
                     Thread.sleep(100L * attempt);
                 } catch (InterruptedException interrupted) {
@@ -271,6 +286,14 @@ public final class XaeroMapDataHandler {
                     throw e;
                 }
             }
+        }
+    }
+
+    static void replaceRegionFile(Path source, Path target) throws IOException {
+        try {
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

@@ -85,7 +85,7 @@ public final class ClientSyncSession {
     }
 
     /** 断线或全量清状态时作废已入队 handler */
-    public void invalidate() {
+    public synchronized void invalidate() {
         generation++;
         mapTargets = null;
         resetSession();

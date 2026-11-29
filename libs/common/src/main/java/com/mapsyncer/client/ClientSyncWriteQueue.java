@@ -58,27 +58,37 @@ public final class ClientSyncWriteQueue {
      */
     public static void submit(ChunkMapData chunk, Path serverDir, int worldId,
             ClientTimestampCache tsCache, boolean integratedHost,
-            String selectedMultiworld,
+            String selectedMultiworld, int generation,
             Consumer<XaeroMapDataHandler.RegionWriteResult> callback) {
         final AtomicInteger writeCounter = pendingWrites;
         writeCounter.incrementAndGet();
         Runnable task = () -> {
             XaeroMapDataHandler.RegionWriteResult result = null;
             try {
-                result = XaeroMapDataHandler.writeChunkData(chunk, serverDir, worldId, integratedHost, selectedMultiworld);
-                if (result != null) {
-                    if (tsCache != null) {
-                        Path dimensionDir = serverDir.resolve(chunk.dimension);
-                        String folder = dimensionDir.equals(result.mwDir()) ? "" : result.mwDir().getFileName().toString();
-                        tsCache.update(
-                                ClientMapTargets.cacheKey(folder, XaeroMapDataHandler.buildRelativePathForCache(chunk)),
-                                chunk.timestampSeconds,
-                                result.crc32Hash());
-                    }
-                    XaeroMapDataHandler.clearRegionCacheFiles(
-                            result.mwDir(),
-                            new XaeroMapDataHandler.RegionCoord(chunk.regionX, chunk.regionZ, chunk.caveLayer));
+                ClientSyncSession session = ClientSyncSession.get();
+                if (!session.isCurrent(generation)) {
+                    return;
                 }
+                result = XaeroMapDataHandler.writeChunkData(chunk, serverDir, worldId, integratedHost, selectedMultiworld,
+                        (source, prepared) -> {
+                            synchronized (session) {
+                                if (!session.isCurrent(generation)) {
+                                    return false;
+                                }
+                                XaeroMapDataHandler.replaceRegionFile(source, prepared.outputFile());
+                                if (tsCache != null) {
+                                    Path dimensionDir = serverDir.resolve(chunk.dimension);
+                                    String folder = dimensionDir.equals(prepared.mwDir())
+                                            ? "" : prepared.mwDir().getFileName().toString();
+                                    tsCache.update(ClientMapTargets.cacheKey(folder,
+                                            XaeroMapDataHandler.buildRelativePathForCache(chunk)),
+                                            chunk.timestampSeconds, prepared.crc32Hash());
+                                }
+                                XaeroMapDataHandler.clearRegionCacheFiles(prepared.mwDir(),
+                                        new XaeroMapDataHandler.RegionCoord(chunk.regionX, chunk.regionZ, chunk.caveLayer));
+                                return true;
+                            }
+                        });
             } catch (Exception e) {
                 LOGGER.error("Async region write failed for ({}, {})", chunk.regionX, chunk.regionZ, e);
             } finally {
@@ -108,14 +118,19 @@ public final class ClientSyncWriteQueue {
     }
 
     /** 异步持久化时间戳缓存（避免主线程阻塞）。 */
-    public static void saveTimestampCacheAsync(ClientTimestampCache tsCache) {
+    public static void saveTimestampCacheAsync(ClientTimestampCache tsCache, int generation) {
         if (tsCache == null) {
             return;
         }
         try {
             getExecutor().execute(() -> {
                 try {
-                    tsCache.save();
+                    ClientSyncSession session = ClientSyncSession.get();
+                    synchronized (session) {
+                        if (session.isCurrent(generation)) {
+                            tsCache.save();
+                        }
+                    }
                 } catch (Exception e) {
                     LOGGER.warn("Async timestamp cache save failed", e);
                 }
