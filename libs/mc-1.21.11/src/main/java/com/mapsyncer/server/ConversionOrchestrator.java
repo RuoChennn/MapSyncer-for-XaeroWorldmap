@@ -736,20 +736,28 @@ public class ConversionOrchestrator {
 
         Path mcaPath = regionDir.resolve("r." + coords.x() + "." + coords.z() + ".mca");
         long sourceTimestamp;
+        boolean hasChunk;
         try {
             sourceTimestamp = Files.getLastModifiedTime(mcaPath).toMillis();
+            hasChunk = com.mapsyncer.mca.McaContentProbe.readHasChunk(mcaPath);
         } catch (IOException e) {
+            LOGGER.warn("Unable to read region source {}", mcaPath, e);
             failedRegions.add(coords);
             return;
         }
 
-        if (!com.mapsyncer.mca.McaContentProbe.hasAnyChunk(mcaPath)) {
-            for (RegionScanPass pass : passes) {
-                Path outputDir = ConversionOutputPaths.outputDir(baseOutputDir, pass.caveLayer());
-                String relativePath = ConversionOutputPaths.relativePath(
-                    xaeroDimName, pass.caveLayer(), coords.x(), coords.z());
-                EmptyRegionSupport.purgeGeneratedArtifacts(
-                    outputDir, coords.x(), coords.z(), relativePath, genCache);
+        if (!hasChunk) {
+            try {
+                for (RegionScanPass pass : passes) {
+                    Path outputDir = ConversionOutputPaths.outputDir(baseOutputDir, pass.caveLayer());
+                    String relativePath = ConversionOutputPaths.relativePath(
+                        xaeroDimName, pass.caveLayer(), coords.x(), coords.z());
+                    EmptyRegionSupport.purgeGeneratedArtifacts(outputDir, coords.x(), coords.z(), relativePath, genCache);
+                }
+            } catch (IOException e) {
+                LOGGER.warn("Unable to remove empty region output for {}", mcaPath, e);
+                failedRegions.add(coords);
+                return;
             }
             skippedEmptyContentCount.incrementAndGet();
             if (logProgress) {
@@ -779,8 +787,12 @@ public class ConversionOrchestrator {
                 : new ConvertedRegion(layer.regionX(), layer.regionZ(), layer.xaeroData());
 
             if (EmptyRegionSupport.isEmptyConverted(single)) {
-                EmptyRegionSupport.purgeGeneratedArtifacts(
-                    outputDir, coords.x(), coords.z(), relativePath, genCache);
+                try {
+                    EmptyRegionSupport.purgeGeneratedArtifacts(outputDir, coords.x(), coords.z(), relativePath, genCache);
+                } catch (IOException e) {
+                    LOGGER.warn("Unable to remove empty region output for {}", mcaPath, e);
+                    anyFailed = true;
+                }
                 if (logProgress) {
                     processedCountAtomic.incrementAndGet();
                 }

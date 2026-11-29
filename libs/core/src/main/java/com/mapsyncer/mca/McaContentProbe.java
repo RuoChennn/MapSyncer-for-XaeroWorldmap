@@ -5,7 +5,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.RandomAccessFile;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
@@ -27,22 +26,26 @@ public final class McaContentProbe {
      * @return true 若文件存在且 location 表中至少有一个有效 chunk slot
      */
     public static boolean hasAnyChunk(Path mcaPath) {
-        if (mcaPath == null || !Files.exists(mcaPath)) {
+        if (mcaPath == null) {
             return false;
         }
         try {
-            long size = Files.size(mcaPath);
-            if (size <= HEADER_ONLY_SIZE) {
-                return false;
-            }
+            return readHasChunk(mcaPath);
         } catch (IOException e) {
-            LOGGER.debug("Cannot stat MCA {}: {}", mcaPath, e.getMessage());
+            LOGGER.debug("MCA chunk probe failed for {}: {}", mcaPath, e.getMessage());
             return false;
         }
+    }
 
+    /** Distinguishes a confirmed empty region from an inaccessible or truncated one. */
+    public static boolean readHasChunk(Path mcaPath) throws IOException {
         try (RandomAccessFile raf = new RandomAccessFile(mcaPath.toFile(), "r")) {
-            if (raf.length() < HEADER_ONLY_SIZE) {
+            long length = raf.length();
+            if (length == 0) {
                 return false;
+            }
+            if (length < HEADER_ONLY_SIZE) {
+                throw new IOException("Truncated MCA header: " + mcaPath);
             }
             // 一次性读入 4096 字节 location 表，避免对 1024 个 slot 逐个 seek。
             byte[] locationTable = new byte[SECTOR_SIZE];
@@ -54,13 +57,13 @@ public final class McaContentProbe {
                                   | ((locationTable[index + 1] & 0xFF) << 8)
                                   | (locationTable[index + 2] & 0xFF);
                 int sectorCount = locationTable[index + 3] & 0xFF;
-                if (offsetSectors > 0 && sectorCount > 0) {
+                if (offsetSectors != 0 || sectorCount != 0) {
+                    if (offsetSectors < 2 || sectorCount == 0 || (long) offsetSectors * SECTOR_SIZE + 5 > length) {
+                        throw new IOException("Invalid MCA chunk location: " + mcaPath);
+                    }
                     return true;
                 }
             }
-            return false;
-        } catch (IOException e) {
-            LOGGER.debug("MCA chunk probe failed for {}: {}", mcaPath, e.getMessage());
             return false;
         }
     }
