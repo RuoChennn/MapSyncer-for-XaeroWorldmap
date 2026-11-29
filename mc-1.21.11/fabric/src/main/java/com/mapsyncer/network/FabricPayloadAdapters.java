@@ -2,6 +2,7 @@ package com.mapsyncer.network;
 
 import com.mapsyncer.MapSyncer;
 import com.mapsyncer.network.payload.ChunkMapData;
+import com.mapsyncer.network.payload.SyncResponseWireCodec;
 import com.mapsyncer.network.payload.ClientMeta;
 import com.mapsyncer.network.payload.ServerInstalledPayload;
 import com.mapsyncer.network.payload.ServerInstalledWireCodec;
@@ -118,7 +119,7 @@ public class FabricPayloadAdapters {
 
     private static SyncResponsePayload readSyncResponse(RegistryFriendlyByteBuf buf) {
         int worldId = buf.readInt();
-        int size = buf.readInt();
+        int size = SyncResponseWireCodec.readChunkCount(buf);
         List<ChunkMapData> chunks = new ArrayList<>();
         for (int i = 0; i < size; i++) {
             chunks.add(readChunkMapData(buf));
@@ -172,30 +173,6 @@ public class FabricPayloadAdapters {
     }
 
     private static ChunkMapData readChunkMapData(RegistryFriendlyByteBuf buf) {
-        int regionX = buf.readInt();
-        int regionZ = buf.readInt();
-        String dimension = buf.readUtf();
-        byte[] data = buf.readByteArray();
-        long timestampSeconds = buf.readLong();
-
-        int caveLayer = Integer.MAX_VALUE;
-        if (buf.readableBytes() > 0) {
-            boolean hasCaveLayer = buf.readBoolean();
-            if (hasCaveLayer) {
-                caveLayer = buf.readInt();
-            }
-        }
-
-        int partIndex = 0;
-        int totalParts = 0;
-        if (buf.readableBytes() > 0) {
-            boolean isSplit = buf.readBoolean();
-            if (isSplit) {
-                partIndex = buf.readInt();
-                totalParts = buf.readInt();
-            }
-        }
-
-        return new ChunkMapData(regionX, regionZ, dimension, data, timestampSeconds, caveLayer, partIndex, totalParts);
+        return SyncResponseWireCodec.readChunk(buf);
     }
 }

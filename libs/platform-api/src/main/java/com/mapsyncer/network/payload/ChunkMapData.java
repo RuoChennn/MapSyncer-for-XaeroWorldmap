@@ -18,6 +18,9 @@ public class ChunkMapData {
 
     /** 每个分包的最大字节数（MC协议硬上限 ~32767，留余量） */
     public static final int MAX_PAYLOAD_BYTES = 28_000;
+    public static final int MAX_LEGACY_UNSPLIT_BYTES = 1_000_000;
+    public static final int MAX_REGION_PARTS = 600;
+    public static final int MAX_REGION_BYTES = MAX_REGION_PARTS * MAX_PAYLOAD_BYTES;
 
     /** Region的X坐标（单位：region） */
     public final int regionX;
@@ -59,6 +62,16 @@ public class ChunkMapData {
         this.caveLayer = caveLayer;
         this.partIndex = partIndex;
         this.totalParts = totalParts;
+    }
+
+    public boolean hasValidWirePartBounds() {
+        if (data == null || data.length == 0 || totalParts < 0 || totalParts > MAX_REGION_PARTS) {
+            return false;
+        }
+        if (totalParts <= 1) {
+            return partIndex == 0 && data.length <= MAX_LEGACY_UNSPLIT_BYTES;
+        }
+        return partIndex >= 0 && partIndex < totalParts && data.length <= MAX_PAYLOAD_BYTES;
     }
 
     public boolean isSurfaceLayer() {

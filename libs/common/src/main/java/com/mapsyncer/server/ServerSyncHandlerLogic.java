@@ -1361,8 +1361,12 @@ public class ServerSyncHandlerLogic {
      * @return ChunkMapData，如果读取失败返回 null
      */
     private static ChunkMapData readRegionData(RegionSyncInfo info) {
-        try {
-            byte[] data = Files.readAllBytes(info.zipPath());
+        try (var stream = Files.newInputStream(info.zipPath())) {
+            byte[] data = stream.readNBytes(ChunkMapData.MAX_REGION_BYTES + 1);
+            if (data.length == 0 || data.length > ChunkMapData.MAX_REGION_BYTES) {
+                LOGGER.warn("Region ZIP is empty or exceeds the sync byte limit: {}", info.zipPath());
+                return null;
+            }
             return new ChunkMapData(info.regionX(), info.regionZ(), info.dimension(),
                     data, info.timestampSeconds(), info.caveLayer());
         } catch (IOException e) {
