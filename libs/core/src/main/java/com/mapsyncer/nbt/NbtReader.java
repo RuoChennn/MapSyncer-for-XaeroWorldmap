@@ -48,19 +48,10 @@ public class NbtReader implements AutoCloseable {
      */
     private static final int MAX_LIST_SIZE = 100_000;
 
-    /**
-     * Compound嵌套深度上限
-     *
-     * <p>实际最大需求约 5-6层（Chunk→sections→section→block_states→palette），
-     * 此限制设为5倍 = 30层，足够容纳正常数据。</p>
-     */
-    private static final int MAX_COMPOUND_DEPTH = 30;
+    private static final int MAX_CONTAINER_DEPTH = 64;
 
     /** 数据输入流，用于读取二进制NBT数据 */
     private final DataInputStream in;
-
-    /** 当前嵌套深度 */
-    private int currentDepth = 0;
 
     /**
      * 构造NBT读取器
@@ -86,7 +77,7 @@ public class NbtReader implements AutoCloseable {
             throw new IOException("NBT文档必须以Compound开头，实际类型: " + type);
         }
         String name = in.readUTF();
-        return readCompoundContent(name);
+        return readCompoundContent(name, 1);
     }
 
     /**
@@ -103,7 +94,7 @@ public class NbtReader implements AutoCloseable {
             return new Tag.End();
         }
         String name = in.readUTF();
-        return readPayload(type, name);
+        return readPayload(type, name, 1);
     }
 
     /**
@@ -116,7 +107,7 @@ public class NbtReader implements AutoCloseable {
      * @return 读取的Tag对象
      * @throws IOException 如果读取失败或类型未知
      */
-    private Tag readPayload(byte type, String name) throws IOException {
+    private Tag readPayload(byte type, String name, int depth) throws IOException {
         switch (type) {
             case Tag.TAG_END:
                 return new Tag.End();
@@ -137,9 +128,9 @@ public class NbtReader implements AutoCloseable {
             case Tag.TAG_STRING:
                 return new Tag.StringTag(name, in.readUTF());
             case Tag.TAG_LIST:
-                return readListContent(name);
+                return readListContent(name, depth);
             case Tag.TAG_COMPOUND:
-                return readCompoundContent(name);
+                return readCompoundContent(name, depth);
             case Tag.TAG_INT_ARRAY:
                 return readIntArray(name);
             case Tag.TAG_LONG_ARRAY:
@@ -228,7 +219,8 @@ public class NbtReader implements AutoCloseable {
      * @return ListTag标签对象
      * @throws IOException 如果读取失败或长度超限
      */
-    private Tag.ListTag readListContent(String name) throws IOException {
+    private Tag.ListTag readListContent(String name, int depth) throws IOException {
+        checkDepth(depth);
         byte elementType = in.readByte();
         int length = in.readInt();
         if (length < 0) {
@@ -242,7 +234,7 @@ public class NbtReader implements AutoCloseable {
         List<Tag> items = new ArrayList<>(length);
         for (int i = 0; i < length; i++) {
             // List元素没有名称，传入空字符串
-            items.add(readPayload(elementType, ""));
+            items.add(readPayload(elementType, "", depth + 1));
         }
         return new Tag.ListTag(name, elementType, items);
     }
@@ -259,25 +251,24 @@ public class NbtReader implements AutoCloseable {
      * @return Compound标签对象
      * @throws IOException 如果读取失败或嵌套深度超限
      */
-    private Tag.Compound readCompoundContent(String name) throws IOException {
-        currentDepth++;
-        if (currentDepth > MAX_COMPOUND_DEPTH) {
-            LOGGER.warn("NBT depth limit exceeded: Compound '{}' depth={}, max={}. " +
-                    "Please report this with the MCA file location for analysis.", name, currentDepth, MAX_COMPOUND_DEPTH);
-            throw new IOException("Compound嵌套深度超限: " + currentDepth + " (最大 " + MAX_COMPOUND_DEPTH + ")");
-        }
-
+    private Tag.Compound readCompoundContent(String name, int depth) throws IOException {
+        checkDepth(depth);
         Map<String, Tag> children = new LinkedHashMap<>();
         while (true) {
             byte type = in.readByte();
             if (type == Tag.TAG_END) {
-                currentDepth--;
                 break;
             }
             String childName = in.readUTF();
-            children.put(childName, readPayload(type, childName));
+            children.put(childName, readPayload(type, childName, depth + 1));
         }
         return new Tag.Compound(name, children);
+    }
+
+    private static void checkDepth(int depth) throws IOException {
+        if (depth > MAX_CONTAINER_DEPTH) {
+            throw new IOException("NBT nesting exceeds " + MAX_CONTAINER_DEPTH);
+        }
     }
 
     /**

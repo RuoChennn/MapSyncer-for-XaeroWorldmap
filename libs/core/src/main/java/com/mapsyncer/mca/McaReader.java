@@ -41,6 +41,7 @@ public class McaReader implements AutoCloseable {
      * 扇区大小常量（4KB）
      */
     private static final int SECTOR_SIZE = 4096;
+    private static final int MAX_CHUNK_NBT_BYTES = 16 * 1024 * 1024;
 
     /**
      * 每个区域的chunk数量（32x32）
@@ -147,6 +148,9 @@ public class McaReader implements AutoCloseable {
      * @throws IOException 如果读取文件失败
      */
     public ChunkLocation getChunkLocation(int localX, int localZ) throws IOException {
+        if (localX < 0 || localX >= CHUNKS_PER_REGION || localZ < 0 || localZ >= CHUNKS_PER_REGION) {
+            throw new IllegalArgumentException("Chunk coordinates must be local to the region");
+        }
         int index = (localX + localZ * CHUNKS_PER_REGION) * 4;
         raf.seek(index);
 
@@ -186,15 +190,19 @@ public class McaReader implements AutoCloseable {
         }
 
         long dataOffset = loc.dataOffset();
-        if (dataOffset + 5 > raf.length()) {
-            return null;
+        long remaining = Math.min(raf.length() - dataOffset, (long) loc.sectorCount() * SECTOR_SIZE);
+        if (loc.offsetSectors() < 2 || remaining < Integer.BYTES + 1) {
+            throw new IOException("Invalid chunk sector allocation");
         }
 
         raf.seek(dataOffset);
 
         // 读取chunk数据长度（包含压缩类型字节）
         int totalLength = raf.readInt();
-        if (totalLength <= 1) {
+        if (totalLength <= 0 || totalLength > remaining - Integer.BYTES) {
+            throw new IOException("Invalid chunk length: " + totalLength);
+        }
+        if (totalLength == 1) {
             return null;
         }
 
@@ -204,15 +212,7 @@ public class McaReader implements AutoCloseable {
         // 读取压缩数据
         int dataLength = totalLength - 1;
         byte[] compressedData = new byte[dataLength];
-        int read = 0;
-        while (read < dataLength) {
-            int r = raf.read(compressedData, read, dataLength - read);
-            if (r == -1) break;
-            read += r;
-        }
-        if (read != dataLength) {
-            return null;
-        }
+        raf.readFully(compressedData);
 
         // 解压缩
         byte[] nbtData = decompress(compressedData, compressionType);
@@ -281,45 +281,19 @@ public class McaReader implements AutoCloseable {
      * @throws IOException 如果解压缩失败或压缩类型不支持
      */
     private byte[] decompress(byte[] data, int compressionType) throws IOException {
-        ByteArrayInputStream bais = new ByteArrayInputStream(data);
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-
-        switch (compressionType) {
-            case COMPRESS_GZIP:
-                try (GZIPInputStream gis = new GZIPInputStream(bais)) {
-                    byte[] buf = new byte[8192];
-                    int len;
-                    while ((len = gis.read(buf)) > 0) {
-                        baos.write(buf, 0, len);
-                    }
-                }
-                return baos.toByteArray();
-
-            case COMPRESS_ZLIB:
-                try (InflaterInputStream iis = new InflaterInputStream(bais)) {
-                    byte[] buf = new byte[8192];
-                    int len;
-                    while ((len = iis.read(buf)) > 0) {
-                        baos.write(buf, 0, len);
-                    }
-                }
-                return baos.toByteArray();
-
-            case COMPRESS_NONE:
-                return data;
-
-            case COMPRESS_LZ4:
-                try (LZ4BlockInputStream lis = new LZ4BlockInputStream(bais)) {
-                    byte[] buf = new byte[8192];
-                    int len;
-                    while ((len = lis.read(buf)) > 0) {
-                        baos.write(buf, 0, len);
-                    }
-                }
-                return baos.toByteArray();
-
-            default:
-                throw new IOException("未知压缩类型: " + compressionType);
+        ByteArrayInputStream input = new ByteArrayInputStream(data);
+        try (InputStream decoded = switch (compressionType) {
+            case COMPRESS_GZIP -> new GZIPInputStream(input);
+            case COMPRESS_ZLIB -> new InflaterInputStream(input);
+            case COMPRESS_NONE -> input;
+            case COMPRESS_LZ4 -> new LZ4BlockInputStream(input);
+            default -> throw new IOException("Unknown chunk compression type: " + compressionType);
+        }) {
+            byte[] decodedData = decoded.readNBytes(MAX_CHUNK_NBT_BYTES + 1);
+            if (decodedData.length > MAX_CHUNK_NBT_BYTES) {
+                throw new IOException("Chunk NBT exceeds " + MAX_CHUNK_NBT_BYTES + " bytes");
+            }
+            return decodedData;
         }
     }
 
