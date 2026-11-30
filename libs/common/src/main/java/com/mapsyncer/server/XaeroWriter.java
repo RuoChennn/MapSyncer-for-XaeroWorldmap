@@ -2,8 +2,11 @@ package com.mapsyncer.server;
 
 import com.mapsyncer.mca.RegionConverterStandalone.ConvertedRegion;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,6 +28,9 @@ import org.slf4j.LoggerFactory;
 public class XaeroWriter {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(XaeroWriter.class);
+    private static final int FIRST_REPLACE_RETRY_MS = 25;
+    private static final int MAX_REPLACE_RETRY_DELAY_MS = 200;
+    private static final int REPLACE_RETRY_BUDGET_MS = 3_000;
 
     /** 超过此时间的 .temp 残留文件视为可安全删除（毫秒） */
     private static final long TEMP_FILE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -96,14 +102,40 @@ public class XaeroWriter {
                 zos.closeEntry();
             }
 
-            try {
-                Files.move(tempFile, finalFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tempFile, finalFile, StandardCopyOption.REPLACE_EXISTING);
-            }
+            replaceRegionFile(tempFile, finalFile);
             return new RegionWriteResult(finalFile, String.format("%08x", crc32.getValue()));
         } finally {
             Files.deleteIfExists(tempFile);
+        }
+    }
+
+    private static void replaceRegionFile(Path source, Path target) throws IOException {
+        int delayMillis = FIRST_REPLACE_RETRY_MS;
+        int waitedMillis = 0;
+        while (true) {
+            try {
+                try {
+                    Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+                return;
+            } catch (AccessDeniedException e) {
+                // Windows readers can briefly prevent replacement of an open ZIP.
+                if (File.separatorChar != '\\' || waitedMillis >= REPLACE_RETRY_BUDGET_MS) {
+                    throw e;
+                }
+                int waitMillis = Math.min(delayMillis, REPLACE_RETRY_BUDGET_MS - waitedMillis);
+                try {
+                    Thread.sleep(waitMillis);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    e.addSuppressed(interrupted);
+                    throw e;
+                }
+                waitedMillis += waitMillis;
+                delayMillis = Math.min(delayMillis * 2, MAX_REPLACE_RETRY_DELAY_MS);
+            }
         }
     }
 

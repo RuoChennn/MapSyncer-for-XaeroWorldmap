@@ -1,14 +1,21 @@
 package com.mapsyncer.server;
 
 import com.mapsyncer.mca.RegionConverterStandalone.ConvertedRegion;
+import com.sun.nio.file.ExtendedOpenOption;
 
+import java.io.File;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 public final class ForcedMapOutputRegression {
-    public static void main(String[] args) throws IOException {
+    public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]);
         Path active = root.resolve("null/cm$converted");
         Path unrelated = root.resolve("null/mw$other");
@@ -41,6 +48,43 @@ public final class ForcedMapOutputRegression {
             check(Files.exists(other), "other Xaero maps survive publication");
         }
         System.out.println("Forced map publication regression passed");
+        if (File.separatorChar == '\\') {
+            occupiedRegionZip(root.resolve("windows-region"));
+        }
+    }
+
+    private static void occupiedRegionZip(Path output) throws Exception {
+        Path zip = XaeroWriter.writeRegionFile(output, new ConvertedRegion(0, 0, new byte[] {1})).path();
+        byte[] original = Files.readAllBytes(zip);
+        var replacement = new ConvertedRegion(0, 0, new byte[] {2});
+        try (var handle = FileChannel.open(zip, StandardOpenOption.READ, ExtendedOpenOption.NOSHARE_DELETE)) {
+            try {
+                XaeroWriter.writeRegionFile(output, replacement);
+                throw new AssertionError("A persistently occupied ZIP must fail publication");
+            } catch (AccessDeniedException expected) {
+                check(Arrays.equals(Files.readAllBytes(zip), original), "occupied ZIP must remain intact");
+            }
+        }
+        try (var files = Files.list(output)) {
+            check(files.toList().equals(java.util.List.of(zip)), "failed publish must remove its temporary ZIP");
+        }
+
+        var result = new FutureTask<>(() -> XaeroWriter.writeRegionFile(output, replacement));
+        var writer = new Thread(result, "test-region-replace");
+        try (var handle = FileChannel.open(zip, StandardOpenOption.READ, ExtendedOpenOption.NOSHARE_DELETE)) {
+            writer.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!result.isDone() && writer.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < deadline) {
+                Thread.sleep(1);
+            }
+            check(writer.getState() == Thread.State.TIMED_WAITING, "denied replacement should wait briefly to retry");
+            Thread.sleep(1_600);
+            check(!result.isDone(), "keep retrying through the observed Xaero world-load sharing window");
+            check(Arrays.equals(Files.readAllBytes(zip), original), "old ZIP is readable until replacement");
+        }
+        check(result.get(5, TimeUnit.SECONDS).path().equals(zip), "publish after the reader closes");
+        check(!Arrays.equals(Files.readAllBytes(zip), original), "replacement ZIP is published");
+        System.out.println("Windows occupied region ZIP regression passed");
     }
 
     private static void check(boolean condition, String message) {
