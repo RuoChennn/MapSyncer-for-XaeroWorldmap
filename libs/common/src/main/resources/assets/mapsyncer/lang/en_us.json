@@ -13,7 +13,7 @@
   "mapsyncer.sync.server_timeout": "Server busy; sync interrupted. Please try again later.",
   "mapsyncer.sync.cancelled": "Sync cancelled",
   "mapsyncer.sync.timeout": "Sync timed out, please try again",
-  "mapsyncer.sync.partial": "Some regions were updated; retry sync for any that failed to write or conflict with local exploration",
+  "mapsyncer.sync.partial": "Map sync did not complete. Retry to check for remaining updates.",
   "mapsyncer.sync.incomplete": "Sync incomplete: received %d/%d regions, please sync again",
   "mapsyncer.sync.server_not_installed": "Server doesn't have MapSyncer installed",
   "mapsyncer.sync.server_unresponsive": "Server is unresponsive, sync aborted. Please try again later",
