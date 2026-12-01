@@ -1,0 +1,93 @@
+name: Bug 报告
+description: 报告 MapSyncer 的故障或异常行为
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请完整填写以下信息，**版本信息为必填项**；日志请尽量提供，涉及隐私可先脱敏。
+
+  - type: input
+    id: mod-version
+    attributes:
+      label: MapSyncer 版本
+      description: 模组版本号，例如 1.0.4
+      placeholder: "1.0.4"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: minecraft-version
+    attributes:
+      label: Minecraft 版本
+      description: 运行所用的 Minecraft 版本
+      options:
+        - "1.20.1"
+        - "1.21.1"
+        - "1.21.11"
+        - "26.1"
+        - "26.2"
+        - "26.3"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: loader
+    attributes:
+      label: 加载器 (Loader)
+      description: 问题发生的平台
+      options:
+        - Fabric
+        - Forge
+        - NeoForge
+    validations:
+      required: true
+
+  - type: input
+    id: loader-version
+    attributes:
+      label: Loader 版本
+      description: 例如 Fabric Loader 0.16.x、Forge 47.3.0、NeoForge 26.3.0.90
+      placeholder: "Forge 47.3.0"
+    validations:
+      required: false
+
+  - type: input
+    id: xaero-version
+    attributes:
+      label: Xaero's World Map 版本
+      description: 客户端依赖，要求 1.40.11+
+      placeholder: "1.40.11"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 发生了什么？如何复现？请尽量写清步骤。
+      placeholder: |
+        1. ...
+        2. ...
+        3. 出现 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: server-log
+    attributes:
+      label: 服务端日志 (server log)
+      description: 请粘贴服务端 `logs/latest.log` 的相关片段；含 IP、坐标等敏感信息可先脱敏。
+      render: shell
+    validations:
+      required: false
+
+  - type: textarea
+    id: client-log
+    attributes:
+      label: 客户端日志 (client log)
+      description: 请粘贴客户端 `logs/latest.log` 的相关片段；含 IP、坐标等敏感信息可先脱敏。
+      render: shell
+    validations:
+      required: false
