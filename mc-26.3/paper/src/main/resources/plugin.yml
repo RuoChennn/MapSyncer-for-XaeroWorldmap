@@ -1,0 +1,14 @@
+name: MapSyncerPaper
+version: '${version}'
+main: com.mapsyncer.paper.MapSyncerPaperPlugin
+api-version: '1.21'
+description: MapSyncer server bridge for Paper 26.3 (generates Xaero cache + syncs to clients)
+author: xiaofan
+commands:
+  mapsyncerpaper:
+    description: MapSyncer Paper admin command
+    usage: /mapsyncerpaper <generate|selftest|status|syncnow|reload> [args]
+    permission: mapsyncer.admin
+permissions:
+  mapsyncer.admin:
+    default: op

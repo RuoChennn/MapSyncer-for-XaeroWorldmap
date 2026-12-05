@@ -1,0 +1,28 @@
+// settings-paper.gradle — 只构建 Paper 服务端模块（1.21.1 / 1.21.11 / 26.1 / 26.2 / 26.3）
+// 用法：复制到仓库根目录的 settings.gradle（或 build 脚本里临时替换）
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+        maven { url = 'https://maven.aliyun.com/repository/public' }
+    }
+}
+
+dependencyResolutionManagement {
+    // 忽略根 build.gradle 里给所有子项目加的仓库（含不可达的 maven.neoforged.net）
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+    repositories {
+        maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+        maven { url = 'https://maven.fabricmc.net/' }
+        maven { url = 'https://maven.aliyun.com/repository/public' }
+        mavenCentral()
+    }
+}
+
+rootProject.name = mod_id
+
+include 'mc-1.21.1:paper'
+include 'mc-1.21.11:paper'
+include 'mc-26.1:paper'
+include 'mc-26.2:paper'
+include 'mc-26.3:paper'
