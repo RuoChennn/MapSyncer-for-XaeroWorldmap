@@ -1,11 +1,17 @@
 package com.mapsyncer.client;
 
+import com.mapsyncer.network.NetworkHandler;
+import com.mapsyncer.network.NetworkManager;
 import com.mapsyncer.network.payload.ChunkMapData;
+import com.mapsyncer.network.payload.SyncFlowControl;
+import com.mapsyncer.network.payload.SyncRequestPayload;
 import com.mapsyncer.server.SyncDispatchBackpressure;
 
 import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -100,6 +106,7 @@ public final class SyncBackpressureRegression {
                 consumer.start();
             }
         }, "test-sync-producer");
+        producer.setDaemon(true);
         producer.start();
 
         check(firstBlocked.await(2, TimeUnit.SECONDS), "producer started");
@@ -125,6 +132,7 @@ public final class SyncBackpressureRegression {
             waiting.countDown();
             secondResult.set(cancelLimiter.acquire(512, () -> true, () -> true));
         });
+        blockedProducer.setDaemon(true);
         blockedProducer.start();
         check(waiting.await(2, TimeUnit.SECONDS), "blocked producer entered wait");
         Thread.sleep(15);
@@ -141,38 +149,120 @@ public final class SyncBackpressureRegression {
         check(ClientSyncWriteQueue.tryReserveBytes(counter, 500, 1500), "exact fit succeeds");
         check(counter.get() == 1500, "counter reflects reserved bytes");
         AtomicLong emptyCounter = new AtomicLong(0);
-        check(ClientSyncWriteQueue.tryReserveBytes(emptyCounter, 5000, 1500),
-                "oversized single write allowed when queue is empty");
+        check(!ClientSyncWriteQueue.tryReserveBytes(emptyCounter, 5000, 1500),
+                "oversized writes must not bypass the memory bound");
 
-        // 6. ClientSyncWriteQueue handles burst > MAX_QUEUED_WRITES without dropping or leaking
-        ClientSyncSession session = ClientSyncSession.get();
-        int generation = session.generation();
+        // Old peers still use the existing request/response layout. Only opted-in clients acknowledge data.
+        SyncRequestPayload optedIn = SyncFlowControl.splitRequest(Map.of(), false, "null", false)[0];
+        check(SyncFlowControl.supportsAcknowledgments(optedIn), "client advertises support");
+        check(!SyncFlowControl.supportsAcknowledgments(new SyncRequestPayload(Map.of())),
+                "legacy requests do not wait for acknowledgments");
+        check(SyncFlowControl.packetId("ok") == 0, "legacy responses do not require acknowledgment");
+        long packetId = SyncFlowControl.packetId(SyncFlowControl.responseStatus(42));
+        SyncRequestPayload ack = SyncFlowControl.acknowledgment(packetId);
+        check(packetId == 42 && SyncFlowControl.isAcknowledgment(ack) && ack.requestId() == packetId,
+                "every flow-controlled response has a matching acknowledgment");
+        SyncDispatchBackpressure window = new SyncDispatchBackpressure(true);
+        check(window.acquire(512, () -> true, () -> true), "first response may be sent");
+        window.expectAcknowledgment(packetId, 512);
+        window.acknowledge(packetId + 1);
+        check(window.inFlightPackets() == 1, "stale acknowledgment cannot advance the transfer");
+        CountDownLatch waitingForWrite = new CountDownLatch(1);
+        CountDownLatch nextBatch = new CountDownLatch(1);
+        Thread next = new Thread(() -> {
+            waitingForWrite.countDown();
+            if (window.acquire(512, () -> true, () -> true)) {
+                nextBatch.countDown();
+                window.release(512);
+            }
+        });
+        next.setDaemon(true);
+        next.start();
+        check(waitingForWrite.await(2, TimeUnit.SECONDS), "sender is waiting for the preceding write");
+        check(!nextBatch.await(50, TimeUnit.MILLISECONDS), "next response waits for the client, with a writable channel");
+        window.acknowledge(packetId);
+        check(nextBatch.await(2, TimeUnit.SECONDS), "client write completion opens the next slot");
+        next.join(2000);
+        window.acknowledge(packetId);
+        check(window.inFlightPackets() == 0 && window.inFlightBytes() == 0, "duplicate acknowledgment is harmless");
+
+        AtomicLong sentAck = new AtomicLong();
+        NetworkManager.initialize((NetworkHandler<?, ?>) Proxy.newProxyInstance(
+                NetworkHandler.class.getClassLoader(), new Class<?>[]{NetworkHandler.class}, (proxy, method, args2) -> {
+                    if (!method.getName().equals("sendToServer")) {
+                        throw new AssertionError(method);
+                    }
+                    sentAck.set(((SyncRequestPayload) args2[0]).requestId());
+                    return null;
+                }));
+        int generation = ClientSyncSession.get().generation();
+        var batch = new ClientSyncWriteQueue.Batch(null, generation, packetId);
+        batch.addWrite();
+        batch.completeOne();
+        check(sentAck.get() == 0, "an inline rejection cannot acknowledge before all submissions");
+        batch.addWrite();
+        batch.completeOne();
+        check(sentAck.get() == 0, "ending submission cannot acknowledge unfinished writes");
+        batch.completeOne();
+        check(sentAck.get() == packetId, "the final write result acknowledges the batch");
+        new ClientSyncWriteQueue.Batch(null, generation, packetId + 1).completeOne();
+        check(sentAck.get() == packetId + 1, "fragment-only responses are acknowledged");
+
+        // Hold all workers, then fill the waiting queue. Rejection must return without writing on the caller.
         byte[] zipBytes = validRegionZip();
         Path serverDir = fixtures.resolve("client-write-queue");
         Files.createDirectories(serverDir);
-
-        int burstCount = ClientSyncWriteQueue.MAX_QUEUED_WRITES * 3 + 10;
-        CountDownLatch writesDone = new CountDownLatch(burstCount);
+        int workers = Math.max(2, Runtime.getRuntime().availableProcessors() / 4);
+        CountDownLatch busyWorkers = new CountDownLatch(workers);
+        CountDownLatch releaseWorkers = new CountDownLatch(1);
+        CountDownLatch writesDone = new CountDownLatch(ClientSyncWriteQueue.MAX_QUEUED_WRITES);
         AtomicInteger succeeded = new AtomicInteger();
-        AtomicLong maxQueuedBytes = new AtomicLong();
-
-        for (int i = 0; i < burstCount; i++) {
-            ChunkMapData chunk = new ChunkMapData(i, 0, "null", zipBytes, 1700000000L + i, Integer.MAX_VALUE);
-            ClientSyncWriteQueue.submit(chunk, serverDir, 1, null, true, null, generation, result -> {
-                if (result != null) {
-                    succeeded.incrementAndGet();
-                }
-                writesDone.countDown();
-            });
-            maxQueuedBytes.accumulateAndGet(ClientSyncWriteQueue.queuedBytes(), Math::max);
+        Thread receivingThread = Thread.currentThread();
+        AtomicBoolean wroteOnCaller = new AtomicBoolean();
+        try {
+            for (int i = 0; i < workers; i++) {
+                ClientSyncWriteQueue.submit(
+                        new ChunkMapData(i, 0, "null", zipBytes, 1700000000L + i, Integer.MAX_VALUE),
+                        serverDir, 1, null, true, null, generation, result -> {
+                            if (result != null && Thread.currentThread() == receivingThread) {
+                                wroteOnCaller.set(true);
+                            }
+                            busyWorkers.countDown();
+                            try {
+                                releaseWorkers.await();
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                            }
+                        });
+            }
+            check(busyWorkers.await(10, TimeUnit.SECONDS), "all background workers are occupied");
+            for (int i = 0; i < ClientSyncWriteQueue.MAX_QUEUED_WRITES; i++) {
+                ClientSyncWriteQueue.submit(
+                        new ChunkMapData(workers + i, 0, "null", zipBytes, 1700000000L + i, Integer.MAX_VALUE),
+                        serverDir, 1, null, true, null, generation, result -> {
+                            if (result != null) {
+                                succeeded.incrementAndGet();
+                            }
+                            writesDone.countDown();
+                        });
+            }
+            AtomicBoolean rejected = new AtomicBoolean();
+            ClientSyncWriteQueue.submit(new ChunkMapData(
+                    -1, 0, "null", zipBytes, 1700000000L, Integer.MAX_VALUE),
+                    serverDir, 1, null, true, null, generation, result -> {
+                        rejected.set(result == null);
+                        if (result != null && Thread.currentThread() == receivingThread) {
+                            wroteOnCaller.set(true);
+                        }
+                    });
+            check(rejected.get() && !wroteOnCaller.get(), "saturation reports failure without caller-thread I/O");
+        } finally {
+            releaseWorkers.countDown();
         }
-
-        check(writesDone.await(15, TimeUnit.SECONDS), "all burst writes completed");
-        check(succeeded.get() == burstCount, "every region in burst written cleanly: " + succeeded.get());
+        check(writesDone.await(15, TimeUnit.SECONDS), "all accepted writes completed");
+        check(succeeded.get() == ClientSyncWriteQueue.MAX_QUEUED_WRITES, "all accepted writes succeeded");
         check(!ClientSyncWriteQueue.hasPendingWrites(), "pending writes drained to zero");
         check(ClientSyncWriteQueue.queuedBytes() == 0, "queued bytes drained to zero");
-        check(maxQueuedBytes.get() <= ClientSyncWriteQueue.MAX_QUEUED_BYTES,
-                "queued bytes stayed within budget: " + maxQueuedBytes.get());
         ClientSyncWriteQueue.shutdown();
 
         System.out.println("SyncBackpressureRegression: " + checks + " assertions passed");

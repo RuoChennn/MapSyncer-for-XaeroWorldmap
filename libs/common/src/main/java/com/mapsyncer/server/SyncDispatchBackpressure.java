@@ -20,9 +20,16 @@ public final class SyncDispatchBackpressure {
     private int inFlightPackets = 0;
     private long inFlightBytes = 0L;
     private boolean cancelled = false;
+    private long pendingAcknowledgment;
+    private int acknowledgedPacketBytes;
 
     public SyncDispatchBackpressure() {
         this(DEFAULT_MAX_IN_FLIGHT_PACKETS, DEFAULT_MAX_IN_FLIGHT_BYTES, DEFAULT_POLL_INTERVAL_MS);
+    }
+
+    public SyncDispatchBackpressure(boolean waitForClient) {
+        this(waitForClient ? 1 : DEFAULT_MAX_IN_FLIGHT_PACKETS,
+                DEFAULT_MAX_IN_FLIGHT_BYTES, DEFAULT_POLL_INTERVAL_MS);
     }
 
     public SyncDispatchBackpressure(int maxInFlightPackets, long maxInFlightBytes, long pollIntervalMs) {
@@ -92,6 +99,23 @@ public final class SyncDispatchBackpressure {
             }
             inFlightBytes = Math.max(0L, inFlightBytes - clampedBytes);
             lock.notifyAll();
+        }
+    }
+
+    public void expectAcknowledgment(long packetId, int packetBytes) {
+        synchronized (lock) {
+            pendingAcknowledgment = packetId;
+            acknowledgedPacketBytes = packetBytes;
+        }
+    }
+
+    public void acknowledge(long packetId) {
+        synchronized (lock) {
+            if (packetId == 0 || packetId != pendingAcknowledgment) {
+                return;
+            }
+            pendingAcknowledgment = 0;
+            release(acknowledgedPacketBytes);
         }
     }
 

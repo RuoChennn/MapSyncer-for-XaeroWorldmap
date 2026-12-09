@@ -120,7 +120,6 @@ public class ClientTimestampCache {
      */
     public static void resetInstance() {
         if (instance != null) {
-            instance.cache.clear();
             instance = null;
             lastBaseDir = null;
             LOGGER.info("ClientTimestampCache instance reset");
@@ -209,10 +208,19 @@ public class ClientTimestampCache {
      * 标记同步开始。
      */
     public void markSyncStart(Set<String> dimensions, String command) {
+        markSyncStartState(dimensions, command);
+        save();
+    }
+
+    public void markSyncStartAsync(Set<String> dimensions, String command, int generation) {
+        markSyncStartState(dimensions, command);
+        ClientSyncWriteQueue.saveTimestampCacheAsync(this, generation);
+    }
+
+    private void markSyncStartState(Set<String> dimensions, String command) {
         syncState = SYNC_STATE_IN_PROGRESS;
         syncDimensions = new HashSet<>(dimensions);
         syncCommand = command;
-        save();
         LOGGER.info("Marked sync start: dimensions={}, command={}", dimensions, command);
     }
 
@@ -220,8 +228,17 @@ public class ClientTimestampCache {
      * 标记同步完成。
      */
     public void markSyncComplete() {
-        syncState = SYNC_STATE_COMPLETED;
+        markSyncCompleteState();
         save();
+    }
+
+    public void markSyncCompleteAsync(int generation) {
+        markSyncCompleteState();
+        ClientSyncWriteQueue.saveTimestampCacheAsync(this, generation);
+    }
+
+    private void markSyncCompleteState() {
+        syncState = SYNC_STATE_COMPLETED;
         LOGGER.info("Marked sync complete");
     }
 
@@ -229,10 +246,19 @@ public class ClientTimestampCache {
      * 清除同步状态（用户忽略断点续传提示时调用）。
      */
     public void clearSyncState() {
+        resetSyncState();
+        save();
+    }
+
+    public void clearSyncStateAsync(int generation) {
+        resetSyncState();
+        ClientSyncWriteQueue.saveTimestampCacheAsync(this, generation);
+    }
+
+    private void resetSyncState() {
         syncState = SYNC_STATE_COMPLETED;
         syncDimensions.clear();
         syncCommand = "";
-        save();
         LOGGER.info("Cleared sync state (marked as completed)");
     }
 

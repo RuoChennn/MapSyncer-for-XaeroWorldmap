@@ -1,6 +1,8 @@
 package com.mapsyncer.client;
 
+import com.mapsyncer.network.NetworkManager;
 import com.mapsyncer.network.payload.ChunkMapData;
+import com.mapsyncer.network.payload.SyncFlowControl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,11 +24,15 @@ public final class ClientSyncWriteQueue {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ClientSyncWriteQueue.class);
 
+    private static final Object REGION_PUBLICATION_LOCK = new Object();
+    private static final Object TIMESTAMP_SAVE_LOCK = new Object();
+
     private static final int IO_THREADS = Math.max(2, Runtime.getRuntime().availableProcessors() / 4);
 
     static final int MAX_QUEUED_WRITES = 32;
 
-    static final long MAX_QUEUED_BYTES = 32L * 1024L * 1024L;
+    // One assembled region plus the remaining chunks from a single response.
+    static final long MAX_QUEUED_BYTES = 33L * 1024L * 1024L;
 
     private static volatile ExecutorService executor = null;
 
@@ -54,12 +60,6 @@ public final class ClientSyncWriteQueue {
                             Thread t = new Thread(r, "mapsyncer-sync-io");
                             t.setDaemon(true);
                             return t;
-                        },
-                        (r, pool) -> {
-                            if (pool.isShutdown()) {
-                                throw new RejectedExecutionException("ClientSyncWriteQueue executor is shut down");
-                            }
-                            r.run();
                         });
                 LOGGER.debug("ClientSyncWriteQueue executor (re)created");
             }
@@ -79,7 +79,7 @@ public final class ClientSyncWriteQueue {
         int clamped = Math.max(0, bytes);
         while (true) {
             long current = counter.get();
-            if (current > 0 && current + clamped > limit) {
+            if (current + clamped > limit) {
                 return false;
             }
             if (counter.compareAndSet(current, current + clamped)) {
@@ -90,8 +90,7 @@ public final class ClientSyncWriteQueue {
 
     /**
      * 异步写入 region zip，并在 IO 线程更新内存中的时间戳缓存。
-     * 若队列已满或超过字节预算，则在调用线程同步落盘以施加背压；
-     * 若线程池不可用，仍会通过 callback 通知失败（result=null），避免同步状态悬挂。
+     * 队列饱和或线程池不可用时通过 callback 通知失败，避免在收包线程写盘。
      *
      * @param callback 写盘完成回调（在 IO 线程或当前线程调用）
      */
@@ -102,9 +101,11 @@ public final class ClientSyncWriteQueue {
         final int chunkBytes = chunk != null && chunk.data != null ? chunk.data.length : 0;
         final AtomicInteger writeCounter = pendingWrites;
         final AtomicLong byteCounter = queuedBytes;
+        if (!tryReserveBytes(byteCounter, chunkBytes, MAX_QUEUED_BYTES)) {
+            invokeCallback(chunk, callback, null);
+            return;
+        }
         writeCounter.incrementAndGet();
-        final boolean reserved = tryReserveBytes(byteCounter, chunkBytes, MAX_QUEUED_BYTES);
-        final int reservedBytes = reserved ? chunkBytes : 0;
         Runnable task = () -> {
             XaeroMapDataHandler.RegionWriteResult result = null;
             try {
@@ -114,11 +115,15 @@ public final class ClientSyncWriteQueue {
                 }
                 result = XaeroMapDataHandler.writeChunkData(chunk, serverDir, worldId, integratedHost, selectedMultiworld,
                         (source, prepared) -> {
-                            synchronized (session) {
+                            // Serialize old and new workers without making session invalidation wait for disk I/O.
+                            synchronized (REGION_PUBLICATION_LOCK) {
                                 if (!session.isCurrent(generation)) {
                                     return false;
                                 }
                                 XaeroMapDataHandler.replaceRegionFile(source, prepared.outputFile());
+                                if (!session.isCurrent(generation)) {
+                                    return false;
+                                }
                                 if (tsCache != null) {
                                     Path dimensionDir = serverDir.resolve(chunk.dimension);
                                     String folder = dimensionDir.equals(prepared.mwDir())
@@ -135,28 +140,18 @@ public final class ClientSyncWriteQueue {
             } catch (Exception e) {
                 LOGGER.error("Async region write failed for ({}, {})", chunk.regionX, chunk.regionZ, e);
             } finally {
-                if (reservedBytes > 0) {
-                    byteCounter.addAndGet(-reservedBytes);
-                }
+                byteCounter.addAndGet(-chunkBytes);
                 writeCounter.decrementAndGet();
                 invokeCallback(chunk, callback, result);
             }
         };
 
-        if (!reserved) {
-            task.run();
-            return;
-        }
-
         try {
             getExecutor().execute(task);
         } catch (RejectedExecutionException e) {
-            if (reservedBytes > 0) {
-                byteCounter.addAndGet(-reservedBytes);
-            }
+            byteCounter.addAndGet(-chunkBytes);
             writeCounter.decrementAndGet();
-            LOGGER.error("Sync write queue rejected task for ({}, {}), executor shutdown?",
-                    chunk.regionX, chunk.regionZ, e);
+            LOGGER.debug("Sync write queue rejected task for ({}, {})", chunk.regionX, chunk.regionZ);
             invokeCallback(chunk, callback, null);
         }
     }
@@ -179,9 +174,8 @@ public final class ClientSyncWriteQueue {
         try {
             getExecutor().execute(() -> {
                 try {
-                    ClientSyncSession session = ClientSyncSession.get();
-                    synchronized (session) {
-                        if (session.isCurrent(generation)) {
+                    synchronized (TIMESTAMP_SAVE_LOCK) {
+                        if (ClientSyncSession.get().isCurrent(generation)) {
                             tsCache.save();
                         }
                     }
@@ -191,6 +185,45 @@ public final class ClientSyncWriteQueue {
             });
         } catch (RejectedExecutionException e) {
             LOGGER.warn("Async timestamp cache save rejected", e);
+        }
+    }
+
+    /** Used on the client main thread to track when a response can be acknowledged. */
+    static final class Batch {
+        // Keep one count until submission ends, including packets containing only fragments.
+        private int pending = 1;
+        private final ClientTimestampCache timestampCache;
+        private final int generation;
+        private final long packetId;
+        private boolean hasWrites;
+
+        Batch(ClientTimestampCache timestampCache, int generation, long packetId) {
+            this.timestampCache = timestampCache;
+            this.generation = generation;
+            this.packetId = packetId;
+        }
+
+        void addWrite() {
+            hasWrites = true;
+            pending++;
+        }
+
+        boolean hasWrites() {
+            return hasWrites;
+        }
+
+        void completeOne() {
+            ClientSyncSession session = ClientSyncSession.get();
+            if (--pending != 0 || !session.isCurrent(generation)) {
+                return;
+            }
+            if (hasWrites) {
+                saveTimestampCacheAsync(timestampCache, generation);
+            }
+            if (packetId != 0) {
+                session.noteResponse();
+                NetworkManager.sendToServer(SyncFlowControl.acknowledgment(packetId));
+            }
         }
     }
 

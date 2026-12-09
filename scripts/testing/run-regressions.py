@@ -42,6 +42,8 @@ sources = [
     'libs/common/src/main/java/com/mapsyncer/client/ClientHashManager.java',
     'libs/common/src/main/java/com/mapsyncer/client/ClientTimestampCache.java',
     'libs/platform-api/src/main/java/com/mapsyncer/network/payload/SyncRequestPayload.java',
+    'libs/platform-api/src/main/java/com/mapsyncer/network/payload/SyncFlowControl.java',
+    'libs/common/src/main/java/com/mapsyncer/client/ClientSyncSession.java',
     'tests/regression/SyncFeatureRegression.java',
     'libs/common/src/main/java/com/mapsyncer/server/ForcedMapOutput.java',
     'tests/regression/SharedXaeroCacheRegression.java',
