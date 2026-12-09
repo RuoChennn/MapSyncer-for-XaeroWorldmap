@@ -13,6 +13,8 @@ import com.mapsyncer.util.ChatUtils;
 import com.mapsyncer.util.DimensionApiHelper;
 import com.mapsyncer.util.DimensionPathMapping;
 import com.mapsyncer.util.PlayerLevelApiHelper;
+import io.netty.channel.Channel;
+import net.minecraft.network.Connection;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -25,6 +27,7 @@ import org.slf4j.LoggerFactory;
 import java.io.BufferedReader;
 import java.io.FileReader;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -91,29 +94,13 @@ public class ServerSyncHandlerLogic {
      */
     private static int getBatchThreshold() {
         int limitKBps = PlatformManager.getPlatform().getSyncSpeedLimitKBps();
-        if (limitKBps <= 0) {
-            // 无限速：使用最大包大小
-            return getMaxPacketSize();
-        }
-
-        // 有限速：向下取整到整包大小
         int maxPacketSize = getMaxPacketSize();
-        int limitBytesPerSec = limitKBps * 1024;
-
-        // 计算每秒可发送的完整包数（向下取整）
-        int packetsPerSecond = limitBytesPerSec / maxPacketSize;
-
-        // 至少允许发送一个包，否则无法发送任何数据
-        if (packetsPerSecond < 1) {
-            packetsPerSecond = 1;
+        int actualThreshold = SyncDispatchBackpressure.computeBatchThreshold(maxPacketSize, limitKBps);
+        if (limitKBps > 0) {
+            int packetsPerBatch = Math.max(1, actualThreshold / Math.max(1, maxPacketSize));
+            LOGGER.debug("Speed limit adjusted: {} KB/s → {} packets/batch × {} KB = {} KB/batch",
+                    limitKBps, packetsPerBatch, maxPacketSize / 1024, actualThreshold / 1024);
         }
-
-        // 实际限速 = 整包数 × 包大小
-        int actualThreshold = packetsPerSecond * maxPacketSize;
-
-        LOGGER.debug("Speed limit adjusted: {} KB/s → {} packets/s × {} KB = {} KB/s",
-                limitKBps, packetsPerSecond, maxPacketSize / 1024, actualThreshold / 1024);
-
         return actualThreshold;
     }
 
@@ -123,25 +110,28 @@ public class ServerSyncHandlerLogic {
      *
      * @param batch 待发送的数据列表
      * @param batchBytes 批次总字节数
-     * @param serverPlayer 玩家实例
+     * @param server 服务端实例
      * @param worldId 世界ID
      * @param processed 已处理数量
      * @param total 总数量
-     * @return 发送的包数量
+     * @return 发送的包数量，若玩家已断开或同步被取消返回 -1
      */
     private static int sendBatchInChunks(List<ChunkMapData> batch, int batchBytes,
-            MinecraftServer server, int worldId, int processed, int total, UUID playerId, int syncVersion) {
+            MinecraftServer server, int worldId, int processed, int total, UUID playerId, int syncVersion,
+            SyncDispatchBackpressure backpressure, Channel channel) {
         int maxPacketSize = getMaxPacketSize();
 
         if (batchBytes <= maxPacketSize) {
             final List<ChunkMapData> batchToSend = new ArrayList<>(batch);
-            enqueueIfCurrent(server, playerId, syncVersion, player -> {
+            if (!enqueueWithBackpressure(server, playerId, syncVersion, backpressure, channel, batchBytes, player -> {
                 NetworkManager.sendToPlayer(player,
                         new SyncResponsePayload(batchToSend, false, worldId, "ok"));
                 NetworkManager.sendToPlayer(player,
                         new SyncProgressPayload(processed, total,
                                 String.format("Sending regions %d/%d", processed, total)));
-            });
+            })) {
+                return -1;
+            }
             return 1;
         }
 
@@ -153,13 +143,15 @@ public class ServerSyncHandlerLogic {
             if (currentSize + chunk.data.length > maxPacketSize && !currentChunk.isEmpty()) {
                 final List<ChunkMapData> chunkToSend = new ArrayList<>(currentChunk);
                 final int sentProgress = processed + packetCount;
-                enqueueIfCurrent(server, playerId, syncVersion, player -> {
+                if (!enqueueWithBackpressure(server, playerId, syncVersion, backpressure, channel, currentSize, player -> {
                     NetworkManager.sendToPlayer(player,
                             new SyncResponsePayload(chunkToSend, false, worldId, "ok"));
                     NetworkManager.sendToPlayer(player,
                             new SyncProgressPayload(sentProgress, total,
                                     String.format("Sending regions %d/%d", sentProgress, total)));
-                });
+                })) {
+                    return -1;
+                }
                 packetCount++;
 
                 currentChunk.clear();
@@ -173,13 +165,15 @@ public class ServerSyncHandlerLogic {
         if (!currentChunk.isEmpty()) {
             final List<ChunkMapData> chunkToSend = new ArrayList<>(currentChunk);
             final int sentProgress = processed + packetCount;
-            enqueueIfCurrent(server, playerId, syncVersion, player -> {
+            if (!enqueueWithBackpressure(server, playerId, syncVersion, backpressure, channel, currentSize, player -> {
                 NetworkManager.sendToPlayer(player,
                         new SyncResponsePayload(chunkToSend, false, worldId, "ok"));
                 NetworkManager.sendToPlayer(player,
                         new SyncProgressPayload(sentProgress, total,
                                 String.format("Sending regions %d/%d", sentProgress, total)));
-            });
+            })) {
+                return -1;
+            }
             packetCount++;
         }
 
@@ -194,6 +188,13 @@ public class ServerSyncHandlerLogic {
 
     /** 玩家同步线程引用（用于断线时立即中断线程） */
     private static final Map<UUID, Thread> syncThreads = new ConcurrentHashMap<>();
+
+    /** 玩家分发背压控制器（用于限制主线程任务队列与 Netty 缓冲堆积） */
+    private static final Map<UUID, SyncDispatchBackpressure> playerBackpressure = new ConcurrentHashMap<>();
+
+    private static volatile Field connectionField;
+    private static volatile Field channelField;
+    private static volatile boolean channelFieldsResolved = false;
 
     /** 限速统计：累计发送字节数 */
     private static final Map<UUID, Long> speedLimitBytesSent = new ConcurrentHashMap<>();
@@ -288,8 +289,9 @@ public class ServerSyncHandlerLogic {
         syncingPlayers.remove(playerId);
         playerSyncDimensions.remove(playerId);
 
-        // 清理限速状态
+        // 清理限速状态与背压等待
         clearSpeedLimitState(playerId);
+        cancelBackpressure(playerId);
 
         // 清理分片组装缓冲区，防止内存泄漏
         requestPartBuffer.remove(playerId);
@@ -645,6 +647,55 @@ public class ServerSyncHandlerLogic {
         }
 
         clearSpeedLimitState(playerId);
+        cancelBackpressure(playerId);
+    }
+
+    private static void cancelBackpressure(UUID playerId) {
+        SyncDispatchBackpressure backpressure = playerBackpressure.remove(playerId);
+        if (backpressure != null) {
+            backpressure.cancel();
+        }
+    }
+
+    private static Field findFieldByType(Class<?> startClass, Class<?> fieldType) {
+        for (Class<?> current = startClass; current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (fieldType.isAssignableFrom(field.getType())) {
+                    field.setAccessible(true);
+                    return field;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Channel extractPlayerChannel(ServerPlayer player) {
+        if (player == null || player.connection == null) {
+            return null;
+        }
+        try {
+            if (!channelFieldsResolved) {
+                Field connField = findFieldByType(player.connection.getClass(), Connection.class);
+                Field chField = connField != null ? findFieldByType(Connection.class, Channel.class) : null;
+                connectionField = connField;
+                channelField = chField;
+                channelFieldsResolved = true;
+            }
+            Field connField = connectionField;
+            Field chField = channelField;
+            if (connField == null || chField == null) {
+                return null;
+            }
+            Object connection = connField.get(player.connection);
+            return connection != null ? (Channel) chField.get(connection) : null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            LOGGER.debug("Unable to inspect Netty channel for player {}", player.getUUID(), e);
+            return null;
+        }
+    }
+
+    private static boolean isChannelWritable(Channel channel) {
+        return channel == null || !channel.isActive() || channel.isWritable();
     }
 
     /**
@@ -769,9 +820,13 @@ public class ServerSyncHandlerLogic {
         int syncVersion = globalSyncVersion.incrementAndGet();
 
         // 如果玩家已经在同步中，先中断旧的同步线程（保留即将 assign 的新 version）
+        cancelBackpressure(playerId);
         ServerSyncSession.interruptOldSyncThread(playerId, syncThreads, () -> clearSpeedLimitState(playerId));
 
         ServerSyncSession.assignVersion(playerId, syncVersion);
+        SyncDispatchBackpressure backpressure = new SyncDispatchBackpressure();
+        playerBackpressure.put(playerId, backpressure);
+        Channel playerChannel = extractPlayerChannel(serverPlayer);
 
         ResourceKey<Level> startDimension = serverPlayer.level().dimension();
 
@@ -805,7 +860,7 @@ public class ServerSyncHandlerLogic {
                 }
                 processSyncAsync(server, playerId, clientMeta, syncAll, targetDimension,
                         startDimension, syncVersion, startBlockX, startBlockZ,
-                        viewDistanceRegions, worldId, silent, radiusPolicy);
+                        viewDistanceRegions, worldId, silent, radiusPolicy, backpressure, playerChannel);
             } catch (RuntimeException e) {
                 LOGGER.error("Unhandled error while processing sync for player {}", playerId, e);
                 notifySyncAborted(server, playerId, syncVersion, "server_error");
@@ -892,6 +947,35 @@ public class ServerSyncHandlerLogic {
         });
     }
 
+    private static boolean enqueueWithBackpressure(MinecraftServer server, UUID playerId, int version,
+            SyncDispatchBackpressure backpressure, Channel channel, int packetBytes, Consumer<ServerPlayer> task) {
+        if (!backpressure.acquire(packetBytes,
+                () -> isSyncStillActive(playerId, version),
+                () -> isChannelWritable(channel))) {
+            return false;
+        }
+        try {
+            server.execute(() -> {
+                try {
+                    if (!ServerSyncSession.isCurrent(playerId, version)) {
+                        return;
+                    }
+                    ServerPlayer player = server.getPlayerList().getPlayer(playerId);
+                    if (player == null) {
+                        return;
+                    }
+                    task.accept(player);
+                } finally {
+                    backpressure.release(packetBytes);
+                }
+            });
+            return true;
+        } catch (RuntimeException e) {
+            backpressure.release(packetBytes);
+            throw e;
+        }
+    }
+
     private static void sendSyncCompleteMessage(ServerPlayer player, int sentCount, int failedCount, int totalPlanned) {
         if (failedCount > 0) {
             player.sendSystemMessage(ChatUtils.error("mapsyncer.server.sync_partial", sentCount, failedCount, totalPlanned));
@@ -922,7 +1006,7 @@ public class ServerSyncHandlerLogic {
             Map<String, ClientMeta> clientMeta, boolean syncAll, String targetDimension,
             ResourceKey<Level> startDimension, int syncVersion,
             int startBlockX, int startBlockZ, int viewDistanceRegions, int worldId, boolean silent,
-            SyncRadiusPolicy radiusPolicy) {
+            SyncRadiusPolicy radiusPolicy, SyncDispatchBackpressure backpressure, Channel playerChannel) {
 
         LOGGER.debug("Server worldId from xaeromap.txt: {}", worldId);
 
@@ -1168,7 +1252,12 @@ public class ServerSyncHandlerLogic {
                         return;
                     }
 
-                    sendBatchInChunks(batch, batchBytes, server, worldId, processed, total, playerId, syncVersion);
+                    if (sendBatchInChunks(batch, batchBytes, server, worldId, processed, total,
+                            playerId, syncVersion, backpressure, playerChannel) < 0) {
+                        LOGGER.info("Player {} disconnected during dispatch backpressure, aborting sync", playerId);
+                        finalizePlayerSync(server, playerId, syncVersion);
+                        return;
+                    }
                     processed += batchRegionCount;
                     sentRegionCount += batchRegionCount;
 
@@ -1204,7 +1293,7 @@ public class ServerSyncHandlerLogic {
             final int maxPacketSize = getMaxPacketSize();
             if (batchBytes <= maxPacketSize) {
                 final List<ChunkMapData> finalBatch = new ArrayList<>(batch);
-                enqueueIfCurrent(server, playerId, syncVersion, player -> {
+                if (!enqueueWithBackpressure(server, playerId, syncVersion, backpressure, playerChannel, batchBytes, player -> {
                     NetworkManager.sendToPlayer(player,
                             new SyncResponsePayload(finalBatch, true, worldId, completeStatus));
                     NetworkManager.sendToPlayer(player,
@@ -1213,7 +1302,11 @@ public class ServerSyncHandlerLogic {
                         sendSyncCompleteMessage(player, finalSentCount, finalFailedCount, finalTotal);
                     }
                     finalizePlayerSync(server, playerId, syncVersion);
-                });
+                })) {
+                    LOGGER.info("Player {} disconnected before final batch dispatch", playerId);
+                    finalizePlayerSync(server, playerId, syncVersion);
+                    return;
+                }
             } else {
                 List<ChunkMapData> currentChunk = new ArrayList<>();
                 int currentSize = 0;
@@ -1222,13 +1315,17 @@ public class ServerSyncHandlerLogic {
                     if (currentSize + chunk.data.length > maxPacketSize && !currentChunk.isEmpty()) {
                         final List<ChunkMapData> chunkToSend = new ArrayList<>(currentChunk);
                         final int sentProgress = processed;
-                        enqueueIfCurrent(server, playerId, syncVersion, player -> {
+                        if (!enqueueWithBackpressure(server, playerId, syncVersion, backpressure, playerChannel, currentSize, player -> {
                             NetworkManager.sendToPlayer(player,
                                     new SyncResponsePayload(chunkToSend, false, worldId, "ok"));
                             NetworkManager.sendToPlayer(player,
                                     new SyncProgressPayload(sentProgress, finalTotal,
                                             String.format("Sending regions %d/%d", sentProgress, finalTotal)));
-                        });
+                        })) {
+                            LOGGER.info("Player {} disconnected during final batch dispatch", playerId);
+                            finalizePlayerSync(server, playerId, syncVersion);
+                            return;
+                        }
 
                         currentChunk.clear();
                         currentSize = 0;
@@ -1240,7 +1337,7 @@ public class ServerSyncHandlerLogic {
 
                 if (!currentChunk.isEmpty()) {
                     final List<ChunkMapData> lastChunk = new ArrayList<>(currentChunk);
-                    enqueueIfCurrent(server, playerId, syncVersion, player -> {
+                    if (!enqueueWithBackpressure(server, playerId, syncVersion, backpressure, playerChannel, currentSize, player -> {
                         NetworkManager.sendToPlayer(player,
                                 new SyncResponsePayload(lastChunk, true, worldId, completeStatus));
                         NetworkManager.sendToPlayer(player,
@@ -1249,7 +1346,11 @@ public class ServerSyncHandlerLogic {
                             sendSyncCompleteMessage(player, finalSentCount, finalFailedCount, finalTotal);
                         }
                         finalizePlayerSync(server, playerId, syncVersion);
-                    });
+                    })) {
+                        LOGGER.info("Player {} disconnected before terminal chunk dispatch", playerId);
+                        finalizePlayerSync(server, playerId, syncVersion);
+                        return;
+                    }
                 }
             }
         } else {
@@ -1335,6 +1436,10 @@ public class ServerSyncHandlerLogic {
      */
     public static void cleanup() {
         SyncRegionFiles.clear();
+        for (SyncDispatchBackpressure backpressure : playerBackpressure.values()) {
+            backpressure.cancel();
+        }
+        playerBackpressure.clear();
         for (Thread thread : syncThreads.values()) {
             if (thread != null && thread.isAlive()) {
                 thread.interrupt();
