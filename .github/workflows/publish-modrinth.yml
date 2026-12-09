@@ -1,0 +1,184 @@
+name: Publish to Modrinth
+
+on:
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      MODRINTH_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of an existing published GitHub Release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modrinth-${{ inputs.tag || github.event.release.tag_name }}
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+  MODRINTH_PROJECT: AW5A8Q2T
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.release.outputs.matrix }}
+      channel: ${{ steps.release.outputs.channel }}
+    steps:
+      - name: Validate GitHub Release assets
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          tag = os.environ['RELEASE_TAG']
+          release = json.loads(subprocess.check_output([
+              'gh', 'release', 'view', '--json', 'assets,isDraft,isPrerelease', '--', tag,
+          ], encoding='utf-8'))
+          if release['isDraft']:
+              raise SystemExit('Publish the GitHub Release before uploading to Modrinth.')
+
+          targets = {
+              'fabric': ['1.20', '1.21', '1.21.11', '26.1', '26.2', '26.3'],
+              'forge': ['1.20', '1.21', '1.21.11'],
+              'neoforge': ['1.21', '1.21.11', '26.1', '26.2', '26.3'],
+          }
+          assets = [asset['name'] for asset in release['assets'] if asset['state'] == 'uploaded']
+          matrix = []
+          errors = []
+          for loader, versions in targets.items():
+              for version in versions:
+                  target = f'{loader}-{version}'
+                  pattern = rf'mapsyncer-[0-9][0-9A-Za-z.+-]*-{re.escape(target)}\.jar'
+                  matches = [asset for asset in assets if re.fullmatch(pattern, asset)]
+                  if len(matches) == 1:
+                      matrix.append({'target': target, 'asset': matches[0]})
+                  else:
+                      errors.append(f'{target}: expected one JAR, found {len(matches)} ({", ".join(matches)})')
+
+          version_tag = re.fullmatch(r'v?\d+\.\d+\.\d+([^+]*)(?:\+.+)?', tag, re.IGNORECASE)
+          if not matrix and not version_tag and os.environ['GITHUB_EVENT_NAME'] == 'release':
+              print(f'Skipping non-mod release {tag!r}.')
+              raise SystemExit(0)
+          if errors:
+              raise SystemExit('\n'.join(errors))
+          if not os.environ.get('MODRINTH_TOKEN'):
+              raise SystemExit('Set the repository Actions secret MODRINTH_TOKEN.')
+
+          suffix = version_tag[1].lstrip('-.').lower() if version_tag else ''
+          if suffix.startswith('alpha'):
+              channel = 'alpha'
+          elif suffix or release['isPrerelease']:
+              channel = 'beta'
+          else:
+              channel = 'release'
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              print(f'matrix={json.dumps(matrix)}', file=output)
+              print(f'channel={channel}', file=output)
+          PY
+
+  publish:
+    name: Publish ${{ matrix.target }}
+    needs: prepare
+    if: needs.prepare.outputs.matrix != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    env:
+      ASSET: ${{ matrix.asset }}
+      TARGET: ${{ matrix.target }}
+      VERSION_NUMBER: ${{ inputs.tag || github.event.release.tag_name }}-${{ matrix.target }}
+    steps:
+      - name: Download release JAR and changelog
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download --pattern "$ASSET" --dir dist -- "$RELEASE_TAG"
+          gh release view --json body --jq '.body // ""' -- "$RELEASE_TAG" > release-notes.md
+
+      - name: Check for an existing Modrinth version
+        id: existing
+        shell: bash
+        run: |
+          version_path=$(jq -nr --arg version "$VERSION_NUMBER" '$version | @uri')
+          status=$(curl --silent --show-error --retry 3 --max-time 30 \
+            --user-agent "$GITHUB_REPOSITORY (GitHub Actions)" \
+            --output modrinth-version.json --write-out '%{http_code}' \
+            "https://api.modrinth.com/v2/project/$MODRINTH_PROJECT/version/$version_path")
+          case "$status" in
+            404) echo 'published=false' >> "$GITHUB_OUTPUT" ;;
+            200)
+              sha512=$(sha512sum "dist/$ASSET" | cut -d ' ' -f 1)
+              if ! jq -e --arg sha "$sha512" --arg version "$VERSION_NUMBER" \
+                '.version_number == $version and (.files | length) == 1 and .files[0].hashes.sha512 == $sha' \
+                modrinth-version.json > /dev/null; then
+                echo "Modrinth version $VERSION_NUMBER already exists with a different file." >&2
+                exit 1
+              fi
+              echo 'published=true' >> "$GITHUB_OUTPUT"
+              ;;
+            *) echo "Modrinth version lookup returned HTTP $status." >&2; exit 1 ;;
+          esac
+
+      - name: Read disjoint Minecraft ranges from Forge metadata
+        id: minecraft
+        if: steps.existing.outputs.published == 'false' && !startsWith(matrix.target, 'fabric-')
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import tomllib
+          from zipfile import ZipFile
+
+          loader = os.environ['TARGET'].split('-', 1)[0]
+          metadata = 'META-INF/mods.toml' if loader == 'forge' else 'META-INF/neoforge.mods.toml'
+          with ZipFile(f'dist/{os.environ["ASSET"]}') as jar:
+              dependencies = tomllib.loads(jar.read(metadata).decode('utf-8'))['dependencies']['mapsyncer']
+          constraint = next(dep['versionRange'] for dep in dependencies if dep['modId'] == 'minecraft')
+          # mc-publish accepts || unions, while Maven separates disjoint intervals with a comma.
+          ranges = re.split(r'(?<=[)\]])\s*,\s*(?=[(\[])', constraint)
+          if len(ranges) > 1:
+              with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+                  print('ranges=' + ' || '.join(ranges), file=output)
+          PY
+
+      - name: Publish JAR to Modrinth
+        if: steps.existing.outputs.published == 'false'
+        uses: Kira-NT/mc-publish@c23376546a97f5ba7984e94445da359459b14419 # v3.3.2
+        with:
+          modrinth-id: ${{ env.MODRINTH_PROJECT }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          modrinth-unfeature-mode: none
+          files: dist/${{ matrix.asset }}
+          name: MapSyncer ${{ env.VERSION_NUMBER }}
+          version: ${{ env.VERSION_NUMBER }}
+          version-type: ${{ needs.prepare.outputs.channel }}
+          game-versions: ${{ steps.minecraft.outputs.ranges }}
+          game-version-filter: releases
+          changelog-file: release-notes.md
+          # A workflow rerun checks whether the POST already took effect.
+          retry-attempts: 1

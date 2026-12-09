@@ -1,12 +1,24 @@
 """Validate the self-contained release jars produced by the fastbuild matrix."""
 from pathlib import Path
+import argparse
 import hashlib
 import json
+import os
+import re
 import zipfile
 
 root = Path(__file__).resolve().parents[2]
-version = next(line.split('=', 1)[1].strip() for line in (root / 'gradle.properties').read_text().splitlines()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--strict-output', action='store_true', help='Reject unexpected JARs in output/')
+args = parser.parse_args()
+version = next(line.split('=', 1)[1].strip() for line in (root / 'gradle.properties').read_text(encoding='utf-8').splitlines()
                if line.startswith('mod_version='))
+release_tag = os.environ.get('MAPSYNCER_RELEASE_TAG')
+if release_tag:
+    if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?', release_tag):
+        raise SystemExit(f'Invalid release tag: {release_tag}. Expected vMAJOR.MINOR.PATCH with an optional prerelease suffix.')
+    if release_tag != f'v{version}':
+        raise SystemExit(f'Release tag {release_tag} does not match gradle.properties mod_version={version}.')
 targets = {'fabric': ['1.20', '1.21', '1.21.11', '26.1', '26.2', '26.3'],
            'forge': ['1.20', '1.21', '1.21.11'],
            'neoforge': ['1.21', '1.21.11', '26.1', '26.2', '26.3']}
@@ -33,6 +45,11 @@ for loader, versions in targets.items():
                 if 'mapsyncer.command.radius_status' not in strings:
                     raise RuntimeError(f'{path.name}: missing radius translation')
         results.append(dict(jar=path.name, sha256=hashlib.sha256(path.read_bytes()).hexdigest(), bytes=path.stat().st_size))
+if args.strict_output:
+    expected = {result['jar'] for result in results}
+    unexpected = {path.name for path in (root / 'output').glob('*.jar')} - expected
+    if unexpected:
+        raise RuntimeError(f'Unexpected JARs in output/: {sorted(unexpected)}')
 output = root / 'cache/tmp/review-sync/release-jars.json'
 output.parent.mkdir(parents=True, exist_ok=True)
 output.write_text(json.dumps(results, indent=2) + '\n', encoding='utf-8')

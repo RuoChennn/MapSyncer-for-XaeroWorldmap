@@ -88,6 +88,27 @@ Forge 构建需要可用的 `gradle-8.9/bin/gradle`；缺少时会跳过 Forge �
 2. Forge 脚本会临时切换 `settings-forge.gradle` 并覆盖 `gradle.properties` 中的 `org.gradle.java.home`
 3. G1 Forge 需要 JDK 17；G2/G3 Forge 需要 JDK 21
 
+## GitHub Actions 自动编译和发布
+
+推送到 `main`、向 `main` 提交 PR，或在 Actions 手动运行 **Build and Release**，都会编译并校验 14 个模组目标。构建结果可在对应运行的 **Artifacts** 下载。
+
+发版时先提交 `gradle.properties` 中的 `mod_version`，再为该提交推送同版本的 `v` 标签。例如 `mod_version=1.0.4` 对应以下命令。
+
+```bash
+git tag -a v1.0.4 -m "MapSyncer 1.0.4"
+git push origin v1.0.4
+```
+
+全部目标构建并通过 JAR 校验后，工作流会生成 GitHub Release 说明，并上传 14 个单文件模组 JAR。带后缀的标签（如 `v1.0.5-beta.1`）会发布为预发行版，`mod_version` 同样需要带上后缀。
+
+### 同步发布到 Modrinth
+
+首次使用时，在 [Modrinth 的访问令牌设置](https://modrinth.com/settings/pats) 创建具有 **Create versions** 权限的令牌。令牌所属账号须能为 [MapSyncer 项目](https://modrinth.com/project/AW5A8Q2T) 创建版本。在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中将令牌保存为仓库 Secret `MODRINTH_TOKEN`。
+
+**Build and Release** 创建 GitHub Release 后会自动同步到 Modrinth。通过 GitHub 页面发布带有完整 14 个 JAR 的 Release 也会触发同步。每个 JAR 单独创建一个 Modrinth 版本，版本号采用 `<GitHub 标签>-<目标>`，更新日志沿用 GitHub Release 说明。`1.0.4beta2` 和 `v1.0.5-beta.1` 这类标签会进入 Beta 通道。
+
+同步失败时，可在 Actions 重跑失败的作业，或手动运行 **Publish to Modrinth** 并填写已发布的 GitHub Release 标签。若该版本号已在 Modrinth 上且文件哈希一致，工作流会跳过该 JAR。文件哈希冲突会使对应目标报错。
+
 ## 注意事项
 
 1. **不要**再引用已删除的 `mc-*/shared/`；MC 相关源码在 `libs/mc-*`
