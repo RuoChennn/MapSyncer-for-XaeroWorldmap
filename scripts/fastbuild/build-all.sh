@@ -101,10 +101,13 @@ switch_settings 26
     :mc-26.2:neoforge:clean :mc-26.2:neoforge:build \
     :mc-26.3:fabric:clean :mc-26.3:fabric:build \
     :mc-26.3:neoforge:clean :mc-26.3:neoforge:build \
+    :mc-26.4:fabric:clean :mc-26.4:fabric:build \
+    :mc-26.4:neoforge:clean :mc-26.4:neoforge:build \
     -x test || echo "  MC 26.x builds had errors"
 restore_settings
 copy_jars mc-26.1/fabric/build/libs mc-26.2/fabric/build/libs mc-26.2/neoforge/build/libs \
-    mc-26.3/fabric/build/libs mc-26.3/neoforge/build/libs
+    mc-26.3/fabric/build/libs mc-26.3/neoforge/build/libs \
+    mc-26.4/fabric/build/libs mc-26.4/neoforge/build/libs
 
 echo
 echo "============================================"

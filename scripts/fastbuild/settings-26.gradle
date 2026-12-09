@@ -1,5 +1,5 @@
 // settings-26.gradle — MC 26.x 胶水层专用（G4）
-// MC API 源码在 libs/mc-26；隔离 Loom 1.16 与旧版 Loom。
+// MC API 源码在 libs/mc-26；隔离 Loom 1.19（需 Gradle 9.8+）与旧版 Loom。
 //
 // 使用方式：构建脚本临时切换此文件到 settings.gradle
 
@@ -26,10 +26,12 @@ include 'libs:platform-api'
 include 'libs:common'
 include 'libs:mc-26'
 
-// ── MC 26.x 胶水（协议 775 = 26.1，776 = 26.2，777 = 26.3；共用 libs/mc-26 源码）──
+// ── MC 26.x 胶水（协议 775 = 26.1，776 = 26.2，777 = 26.3，778 = 26.4；共用 libs/mc-26 源码）──
 include 'mc-26.1:neoforge'
 include 'mc-26.1:fabric'
 include 'mc-26.2:neoforge'
 include 'mc-26.2:fabric'
 include 'mc-26.3:neoforge'
 include 'mc-26.3:fabric'
+include 'mc-26.4:neoforge'
+include 'mc-26.4:fabric'

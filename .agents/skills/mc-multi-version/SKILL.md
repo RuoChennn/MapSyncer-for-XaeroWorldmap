@@ -30,6 +30,7 @@ mc-{精确版本}/{fabric|forge|neoforge}/   # 胶水层（Loader + 网络注册
 | G3 | `libs/mc-1.21.11` | 1.21.11 | 仅 1.21.11 | 其它 | 21 | `Identifier` · `key.identifier()` |
 | G4 | `libs/mc-26` | 26.1 | 26.1 · 26.1.1 · 26.1.2 | 1.x · 26.2+ | 25 | 去混淆 · Loom no-remap · 客户端消息 API 变 |
 | G4′ | `libs/mc-26` | 26.2 | 26.2 | 1.x · 26.1.x | 25 | 协议 776；共用 G4 源码 |
+| G4‴ | `libs/mc-26` | 26.4 | 26.4 | 1.x · 26.1.x · 26.2 · 26.3 | 25 | 协议 778；共用 G4 源码；无 `Commands.LEVEL_GAMEMASTERS`、`Fluids.FLOWING_*` |
 
 **跳过：** 1.21.2 · 1.21.3（物品/协议 API 断裂，不单独维护）。
 
@@ -47,6 +48,7 @@ mc-{精确版本}/{fabric|forge|neoforge}/   # 胶水层（Loader + 网络注册
 | 26.1 | `mc-26.1/fabric` | **无 Forge** | `mc-26.1/neoforge` | Fabric → `settings-26.gradle` |
 | 26.2 | `mc-26.2/fabric` | **无 Forge** | `mc-26.2/neoforge` | 协议 776；同 `libs/mc-26` 源码 |
 | 26.3 | `mc-26.3/fabric` | **无 Forge** | `mc-26.3/neoforge` | 协议 777；同 `libs/mc-26` 源码；NeoForge 26.3.0.90，Fabric Loader 0.19.5 |
+| 26.4 | `mc-26.4/fabric` | **无 Forge** | `mc-26.4/neoforge` | 协议 778；同 `libs/mc-26` 源码；NeoForge 26.4.0.0-beta，Fabric Loader 0.20.1；Loom 1.19 需 Gradle 9.8+ |
 
 **Forge 说明：** 1.20.1 用 `ForgeLegacyPlatform`；1.21.x Forge 与 NeoForge 并存但 API 近 NeoForge；26.x 仅 NeoForge（无 Forge 官方线）。
 

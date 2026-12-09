@@ -50,6 +50,8 @@ sources = [
     'libs/platform-api/src/main/java/com/mapsyncer/platform/XaeroHostMapRefresh.java',
     'tests/regression/xaero/map/file/RegionDetection.java',
     'tests/regression/HostSilentMapRegression.java',
+    'libs/core/src/main/java/com/mapsyncer/mca/ChunkDataParser.java',
+    'tests/regression/ChunkStatusRegression.java',
 ]
 subprocess.run([JAVAC, '--release', '17', '-encoding', 'UTF-8', '-cp', classpath,
                 '-d', str(classes), *[str(ROOT / source) for source in sources]], check=True, cwd=ROOT)
@@ -67,3 +69,5 @@ subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
                 'com.mapsyncer.server.ForcedMapOutputRegression', str(fixtures / 'forced-map')], check=True, cwd=ROOT)
 subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
                 'HostSilentMapRegression', str(fixtures / 'host-silent')], check=True, cwd=ROOT)
+subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
+                'ChunkStatusRegression'], check=True, cwd=ROOT)

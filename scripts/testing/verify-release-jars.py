@@ -7,9 +7,9 @@ import zipfile
 root = Path(__file__).resolve().parents[2]
 version = next(line.split('=', 1)[1].strip() for line in (root / 'gradle.properties').read_text().splitlines()
                if line.startswith('mod_version='))
-targets = {'fabric': ['1.20', '1.21', '1.21.11', '26.1', '26.2', '26.3'],
+targets = {'fabric': ['1.20', '1.21', '1.21.11', '26.1', '26.2', '26.3', '26.4'],
            'forge': ['1.20', '1.21', '1.21.11'],
-           'neoforge': ['1.21', '1.21.11', '26.1', '26.2', '26.3']}
+           'neoforge': ['1.21', '1.21.11', '26.1', '26.2', '26.3', '26.4']}
 required = ['com/mapsyncer/server/SyncRadiusPolicy.class', 'com/mapsyncer/server/ServerSyncHandlerLogic.class',
             'com/mapsyncer/platform/Platform.class', 'com/mapsyncer/mca/RegionConverterStandalone.class',
             'com/mapsyncer/net/jpountz/lz4/LZ4Factory.class',

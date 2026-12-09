@@ -1,5 +1,19 @@
 # MapSyncer 更新日志
 
+## 未发布 — MC 26.4 适配（协议 778）
+
+- 新增 Minecraft 26.4（协议 778）的 Fabric / NeoForge 胶水层 `mc-26.4`，与 26.1 / 26.2 / 26.3 共用 G4 锚点 `libs/mc-26`，Java 25
+- **26.3 元数据范围收紧** — 由 `>=26.3 <27` / `[26.3,27)` 改为 `>=26.3 <26.4` / `[26.3,26.4)`，避免协议 777 的构建被加载到 26.4
+- `libs/mc-26` 适配 26.4 移除的 API，同一份源码仍可编译 26.1–26.4：
+  - `Commands.LEVEL_GAMEMASTERS` 被移除 → 由 `new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)` 构建同等权限检查
+  - `Fluids.FLOWING_WATER` / `FLOWING_LAVA` 被移除（26.4 只剩 `Fluids.WATER` / `LAVA`）→ 改用 `instanceof WaterFluid` / `LavaFluid` 判断水与熔岩
+- **命令参数** — 26.4 的 `Commands.argument` 只接受可序列化的参数类型，直接传 Brigadier `IntegerArgumentType` 会在注册时崩溃（`Invalid argument type: integer()`）；`CacheGenerateCommand.register` 新增带 `IntegerArguments` 工厂的重载，26.4 胶水层传入 `net.minecraft.commands.arguments.IntegerArgument::integer`，旧版本行为不变
+- **区块状态键名** — 26.4 区块 NBT 中的 `Status` 改为小写 `status`，旧解析器因此把所有区块当作未生成，地图生成结果为空；`ChunkDataParser` 先读 `status`，再回退到 `Status`，新增回归测试 `tests/regression/ChunkStatusRegression.java`
+- **NeoForge 26.4** — FML loader `13.0.0` 仅作 `compileOnly`（运行时引入的 LWJGL BOM 会与 `3.4.3-mojang` 冲突）；`neoforge.mods.toml` 的版本范围写为 `[26.4.0.0-beta,)`，否则 beta 版 NeoForge 拒绝加载
+- `gradle.properties` 新增 `g4_264_*` 变量组（NeoForge `26.4.0.0-beta`、Fabric API `0.169.2+26.4`、Fabric Loader `0.20.1`、Cloth Config `26.4.162`、FML loader `13.0.0`）
+- **构建工具升级** — Loom 1.16 无法解析 26.4 的版本元数据（`NumberFormatException: "3-mojang"`），26.x 全部 Fabric 模块统一升级至 Loom `1.19-SNAPSHOT`；Loom 1.19 需要 Gradle 9.8+，Gradle Wrapper 由 `9.4.1` 升级至 `9.8.2`，其余模块（1.20.1 / 1.21.x Fabric、NeoForge）已回归编译通过；Forge 仍使用独立的 Gradle 8.9
+- 新增 `scripts/fastbuild/build-26.4.bat`、`build-fabric-26.4.bat`、`build-neoforge-26.4.bat` 与 `build-26.4.sh`
+
 ## 1.0.4beta2（2026-10-25）— 内置服房主静默更新与同步收敛
 
 ### 内置服房主可生成地图，禁止自同步
