@@ -3,6 +3,7 @@ package com.mapsyncer.client;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mapsyncer.network.NetworkManager;
 import com.mapsyncer.network.payload.ClientMeta;
+import com.mapsyncer.network.payload.SyncFlowControl;
 import com.mapsyncer.network.payload.SyncRequestPayload;
 import com.mapsyncer.platform.PlatformManager;
 import com.mapsyncer.server.CacheCommandHandler;
@@ -276,7 +277,7 @@ public class MapSyncerCommandLogic {
 
         SyncRequestPayload[] parts;
         try {
-            parts = SyncRequestPayload.split(metaMap, syncAll,
+            parts = SyncFlowControl.splitRequest(metaMap, syncAll,
                     syncAll ? "" : (xaeroDim != null ? xaeroDim : ""), silent);
         } catch (IllegalArgumentException e) {
             LOGGER.warn("Sync request skipped: {}", e.getMessage());
@@ -294,7 +295,7 @@ public class MapSyncerCommandLogic {
                 dimensions.add(xaeroDim);
             }
             String command = syncAll ? "/mapsyncer sync all" : "/mapsyncer sync " + dimensionId;
-            tsCache.markSyncStart(dimensions, command);
+            tsCache.markSyncStartAsync(dimensions, command, ClientSyncSession.get().generation());
         }
 
         ClientSyncSession.get().setMapTargets(targets);

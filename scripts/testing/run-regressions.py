@@ -33,13 +33,17 @@ sources = [
     'libs/common/src/main/java/com/mapsyncer/server/McaTimestampCache.java',
     'libs/common/src/main/java/com/mapsyncer/server/ServerMapCache.java',
     'libs/common/src/main/java/com/mapsyncer/server/ServerSyncSession.java',
+    'libs/common/src/main/java/com/mapsyncer/server/SyncDispatchBackpressure.java',
     'libs/common/src/main/java/com/mapsyncer/server/RegionSyncPolicy.java',
     'libs/common/src/main/java/com/mapsyncer/server/XaeroWriter.java',
     'libs/common/src/main/java/com/mapsyncer/util/DimensionPathMapping.java',
+    'libs/common/src/main/java/com/mapsyncer/client/ClientSyncWriteQueue.java',
     'libs/common/src/main/java/com/mapsyncer/client/XaeroMapDataHandler.java',
     'libs/common/src/main/java/com/mapsyncer/client/ClientHashManager.java',
     'libs/common/src/main/java/com/mapsyncer/client/ClientTimestampCache.java',
     'libs/platform-api/src/main/java/com/mapsyncer/network/payload/SyncRequestPayload.java',
+    'libs/platform-api/src/main/java/com/mapsyncer/network/payload/SyncFlowControl.java',
+    'libs/common/src/main/java/com/mapsyncer/client/ClientSyncSession.java',
     'tests/regression/SyncFeatureRegression.java',
     'libs/common/src/main/java/com/mapsyncer/server/ForcedMapOutput.java',
     'tests/regression/SharedXaeroCacheRegression.java',
@@ -52,6 +56,7 @@ sources = [
     'tests/regression/HostSilentMapRegression.java',
     'libs/core/src/main/java/com/mapsyncer/mca/ChunkDataParser.java',
     'tests/regression/ChunkStatusRegression.java',
+    'tests/regression/SyncBackpressureRegression.java',
 ]
 subprocess.run([JAVAC, '--release', '17', '-encoding', 'UTF-8', '-cp', classpath,
                 '-d', str(classes), *[str(ROOT / source) for source in sources]], check=True, cwd=ROOT)
@@ -71,3 +76,6 @@ subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
                 'HostSilentMapRegression', str(fixtures / 'host-silent')], check=True, cwd=ROOT)
 subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
                 'ChunkStatusRegression'], check=True, cwd=ROOT)
+subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
+                'com.mapsyncer.client.SyncBackpressureRegression', str(fixtures / 'sync-backpressure')],
+               check=True, cwd=ROOT)

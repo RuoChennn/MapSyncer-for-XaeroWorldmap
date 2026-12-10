@@ -3,6 +3,7 @@ package com.mapsyncer.client;
 import com.mapsyncer.network.NetworkManager;
 import com.mapsyncer.network.PayloadContext;
 import com.mapsyncer.network.payload.ChunkMapData;
+import com.mapsyncer.network.payload.SyncFlowControl;
 import com.mapsyncer.network.payload.SyncProgressPayload;
 import com.mapsyncer.network.payload.SyncResponsePayload;
 import com.mapsyncer.client.ClientSyncSession;
@@ -615,7 +616,8 @@ public class MapPacketHandler {
                 return;
             }
 
-            String status = payload.status();
+            long packetId = SyncFlowControl.packetId(payload.status());
+            String status = packetId == 0 ? payload.status() : "ok";
             List<ChunkMapData> chunks = payload.chunks();
             int serverWorldId = payload.worldId();
             SyncOutcome serverOutcome = SyncOutcome.fromServerStatus(status);
@@ -624,7 +626,7 @@ public class MapPacketHandler {
 
             boolean receiving = session.phase() == SyncPhase.RECEIVING;
             // Forge 网络层可能重复递送数据包，完成同步后 500ms 内的新 "ok" 包直接忽略
-            if (("ok".equals(status) || "partial".equals(status)) && !payload.isComplete() && !receiving) {
+            if (packetId == 0 && ("ok".equals(status) || "partial".equals(status)) && !payload.isComplete() && !receiving) {
                 long elapsed = System.currentTimeMillis() - lastSyncCompleteTs;
                 if (elapsed < SYNC_COMPLETE_DEBOUNCE_MS) {
                     LOGGER.debug("Debouncing duplicate sync packet ({}ms after complete)", elapsed);
@@ -660,7 +662,7 @@ public class MapPacketHandler {
                 clearReflectionCache();
                 SyncProgressTracker.cancelTracking();
                 if (tsCache != null) {
-                    tsCache.clearSyncState();
+                    tsCache.clearSyncStateAsync(session.generation());
                 }
                 return;
             }
@@ -675,12 +677,15 @@ public class MapPacketHandler {
                 MapSyncerCommandLogic.resetSyncRetry();
                 finishJoinAutoSyncIfActive();
                 if (tsCache != null) {
-                    tsCache.markSyncComplete();
+                    tsCache.markSyncCompleteAsync(session.generation());
                 }
                 return;
             }
 
-            // ok / partial — 有数据需要同步
+            // A response in a flow-controlled transfer can arrive after a long disk wait.
+            if (packetId != 0) {
+                session.noteResponse();
+            }
             if (isSyncStale()) {
                 session.setOutcome(SyncOutcome.HARD_FAIL);
                 clearSyncData();
@@ -709,8 +714,7 @@ public class MapPacketHandler {
             // 流式处理：异步写盘，主线程仅做 Xaero 反射重载
             Minecraft mc = Minecraft.getInstance();
             failedWrites.addAndGet(regionParts.discardExpired());
-            AtomicInteger batchPending = new AtomicInteger();
-            AtomicInteger submittedCount = new AtomicInteger();
+            var batch = new ClientSyncWriteQueue.Batch(tsCache, generationAtEnqueue, packetId);
 
             for (ChunkMapData chunk : chunks) {
                 ChunkMapData assembled;
@@ -741,8 +745,7 @@ public class MapPacketHandler {
                     XaeroMapIntegrator.getViewDistanceRegions(assembled.caveLayer);
                 boolean inViewDistance = viewRegionsForLayer.contains(coord);
 
-                submittedCount.incrementAndGet();
-                batchPending.incrementAndGet();
+                batch.addWrite();
                 final int gen = generationAtEnqueue;
                 final ClientTimestampCache batchTsCache = tsCache;
 
@@ -805,22 +808,23 @@ public class MapPacketHandler {
                                         assembled.regionX, assembled.regionZ, assembled.caveLayer, true);
                             }
 
-                            if (batchPending.decrementAndGet() == 0 && batchTsCache != null
-                                    && submittedCount.get() > 0) {
-                                ClientSyncWriteQueue.saveTimestampCacheAsync(batchTsCache, gen);
-                            }
                         } finally {
                             applyCounter.decrementAndGet();
-                            tryCompleteSync(gen);
+                            try {
+                                batch.completeOne();
+                            } finally {
+                                tryCompleteSync(gen);
+                            }
                         }
                     });
                 });
             }
 
+            batch.completeOne();
             if (payload.isComplete()) {
                 requestSyncFinish(generationAtEnqueue, serverOutcome, tsCache);
             }
-            if (submittedCount.get() == 0) {
+            if (!batch.hasWrites()) {
                 tryCompleteSync(generationAtEnqueue);
             }
         });
@@ -877,7 +881,7 @@ public class MapPacketHandler {
 
             if (tsCache != null && !regionParts.hasIncomplete() && failedWrites.get() == 0
                     && serverOutcome != SyncOutcome.PARTIAL_SUCCESS) {
-                tsCache.markSyncComplete();
+                tsCache.markSyncCompleteAsync(session.generation());
             }
             notifySyncOutcome(finalOutcome);
         } else {
@@ -886,7 +890,7 @@ public class MapPacketHandler {
             finishJoinAutoSyncIfActive();
             if (tsCache != null && !regionParts.hasIncomplete() && failedWrites.get() == 0
                     && serverOutcome != SyncOutcome.PARTIAL_SUCCESS) {
-                tsCache.markSyncComplete();
+                tsCache.markSyncCompleteAsync(session.generation());
             }
         }
 

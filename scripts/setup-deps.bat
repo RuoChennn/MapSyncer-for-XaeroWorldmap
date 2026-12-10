@@ -114,6 +114,9 @@ rem ------------------------------------------------------------
 set "JDK17="
 set "JDK21="
 set "JDK25="
+for %%M in (17 21 25) do (
+    if defined JAVA_HOME_%%M_X64 if exist "!JAVA_HOME_%%M_X64!\bin\java.exe" set "JDK%%M=!JAVA_HOME_%%M_X64!"
+)
 for %%R in (
     "%ProgramFiles%\Eclipse Adoptium"
     "%ProgramFiles%\Java"

@@ -2,6 +2,8 @@
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0..\.."
 rem Reuse target scripts; stop before collecting stale artifacts after a failure.
+rem Run each build in a fresh process so Gradle 8.9 and 9.x can replace the shared shaded JAR on Windows.
+set "GRADLE_OPTS=%GRADLE_OPTS% -Dorg.gradle.daemon=false"
 set "BUILD_FLAGS="
 if /i "%MAPSYNCER_BUILD_OFFLINE%"=="1" set "BUILD_FLAGS=-Offline"
 for %%T in (

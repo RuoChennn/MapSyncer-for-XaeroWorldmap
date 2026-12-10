@@ -18,6 +18,11 @@ if not defined JDK_PATH (
     exit /b 2
 )
 
+rem GitHub Actions setup-java exposes the installed toolchains by major version.
+if "%JDK_MAJOR%"=="17" if defined JAVA_HOME_17_X64 if exist "%JAVA_HOME_17_X64%\bin\java.exe" set "JDK_PATH=%JAVA_HOME_17_X64%"
+if "%JDK_MAJOR%"=="21" if defined JAVA_HOME_21_X64 if exist "%JAVA_HOME_21_X64%\bin\java.exe" set "JDK_PATH=%JAVA_HOME_21_X64%"
+if "%JDK_MAJOR%"=="25" if defined JAVA_HOME_25_X64 if exist "%JAVA_HOME_25_X64%\bin\java.exe" set "JDK_PATH=%JAVA_HOME_25_X64%"
+
 if not exist "%JDK_PATH%\bin\java.exe" (
     echo [ERROR] JDK not found: %JDK_PATH%
     endlocal
