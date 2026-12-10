@@ -86,11 +86,11 @@ build_notes = "Same G4 source as 26.1/26.2; protocol 777; NeoForge 26.3.0.90; Fa
 path = "libs/mc-26"
 anchor = "26.4"
 includes = ["26.4"]
-excludes = ["1.x", "26.1.x", "26.2", "26.3"]
+excludes = ["1.x", "26.1.x", "26.2", "26.3", "26.5+"]
 jdk = 25
 jar_suffix = "26.4"
-minecraft_range_fabric = ">=26.4 <27"
-minecraft_range_forge = "[26.4,27)"
+minecraft_range_fabric = ">=26.4 <26.5"
+minecraft_range_forge = "[26.4,26.5)"
 protocol = "778"
 glue = ["mc-26.4/fabric", "mc-26.4/neoforge"]
 build_notes = "Same G4 source as 26.1-26.3; protocol 778; NeoForge 26.4.0.0-beta; Fabric Loader 0.20.1"

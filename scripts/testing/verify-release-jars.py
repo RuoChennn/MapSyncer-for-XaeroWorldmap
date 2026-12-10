@@ -10,6 +10,7 @@ import zipfile
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--strict-output', action='store_true', help='Reject unexpected JARs in output/')
+parser.add_argument('--minecraft', choices=['26.4'], help='Verify only this Minecraft version')
 args = parser.parse_args()
 version = next(line.split('=', 1)[1].strip() for line in (root / 'gradle.properties').read_text(encoding='utf-8').splitlines()
                if line.startswith('mod_version='))
@@ -29,6 +30,8 @@ required = ['com/mapsyncer/server/SyncRadiusPolicy.class', 'com/mapsyncer/server
 results = []
 for loader, versions in targets.items():
     for mc in versions:
+        if args.minecraft and mc != args.minecraft:
+            continue
         path = root / 'output' / f'mapsyncer-{version}-{loader}-{mc}.jar'
         with zipfile.ZipFile(path) as jar:
             names = jar.namelist()

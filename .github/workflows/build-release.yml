@@ -9,6 +9,14 @@ on:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-*'
   workflow_dispatch:
+    inputs:
+      target:
+        description: Mod targets to build
+        type: choice
+        default: all
+        options:
+          - all
+          - '26.4'
 
 permissions:
   contents: read
@@ -36,15 +44,34 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       - name: Prepare Gradle and JDK toolchains
+        if: inputs.target != '26.4'
         run: call scripts\setup-deps.bat -Quick -SkipJdk -NoPause
 
+      - name: Prepare 26.4 Gradle and JDK toolchains
+        if: inputs.target == '26.4'
+        run: call scripts\setup-deps.bat -Quick -SkipJdk -SkipGradle89 -NoPause
+
       - name: Build all mod targets
+        if: inputs.target != '26.4'
         run: call scripts\fastbuild\build-all.bat
 
+      - name: Build Fabric and NeoForge 26.4
+        if: inputs.target == '26.4'
+        run: |
+          set "GRADLE_OPTS=%GRADLE_OPTS% -Dorg.gradle.daemon=false"
+          call scripts\fastbuild\build-target.bat fabric-26.4
+          if errorlevel 1 exit /b 1
+          call scripts\fastbuild\build-target.bat neoforge-26.4
+
       - name: Verify standalone release JARs
+        if: inputs.target != '26.4'
         env:
           MAPSYNCER_RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
         run: python scripts\testing\verify-release-jars.py --strict-output
+
+      - name: Verify standalone 26.4 JARs
+        if: inputs.target == '26.4'
+        run: python scripts\testing\verify-release-jars.py --strict-output --minecraft 26.4
 
       - uses: actions/upload-artifact@v7
         with:
