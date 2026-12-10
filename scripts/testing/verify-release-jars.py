@@ -19,9 +19,9 @@ if release_tag:
         raise SystemExit(f'Invalid release tag: {release_tag}. Expected vMAJOR.MINOR.PATCH with an optional prerelease suffix.')
     if release_tag != f'v{version}':
         raise SystemExit(f'Release tag {release_tag} does not match gradle.properties mod_version={version}.')
-targets = {'fabric': ['1.20', '1.21', '1.21.11', '26.1', '26.2', '26.3'],
+targets = {'fabric': ['1.20', '1.21', '1.21.11', '26.1', '26.2', '26.3', '26.4'],
            'forge': ['1.20', '1.21', '1.21.11'],
-           'neoforge': ['1.21', '1.21.11', '26.1', '26.2', '26.3']}
+           'neoforge': ['1.21', '1.21.11', '26.1', '26.2', '26.3', '26.4']}
 required = ['com/mapsyncer/server/SyncRadiusPolicy.class', 'com/mapsyncer/server/ServerSyncHandlerLogic.class',
             'com/mapsyncer/platform/Platform.class', 'com/mapsyncer/mca/RegionConverterStandalone.class',
             'com/mapsyncer/net/jpountz/lz4/LZ4Factory.class',

@@ -13,6 +13,7 @@ for %%T in (
     fabric-26.1 neoforge-26.1
     fabric-26.2 neoforge-26.2
     fabric-26.3 neoforge-26.3
+    fabric-26.4 neoforge-26.4
 ) do (
     call "%~dp0build-target.bat" %%T !BUILD_FLAGS!
     if errorlevel 1 (
@@ -20,5 +21,5 @@ for %%T in (
         exit /b 1
     )
 )
-echo All 14 targets built successfully.
+echo All 16 targets built successfully.
 exit /b 0

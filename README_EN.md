@@ -56,6 +56,7 @@ This release centers on **multi-layer cave rendering + auto-sync system + multi-
 | 26.1 | — | ✅ | ✅ |
 | 26.2 | — | ✅ | ✅ |
 | 26.3 | — | ✅ | ✅ |
+| 26.4 | — | ✅ | ✅ |
 
 ### Client Dependencies
 

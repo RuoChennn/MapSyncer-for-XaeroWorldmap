@@ -2,6 +2,7 @@ package com.mapsyncer.server;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -39,7 +40,22 @@ import java.util.List;
  */
 public class CacheGenerateCommand {
 
+    /**
+     * Creates the argument type for an integer command parameter with inclusive bounds.
+     * Minecraft 26.4 only accepts its own wrapper types in {@code Commands.argument},
+     * so the 26.4 glue passes {@code IntegerArgument::integer}; older versions use Brigadier directly.
+     */
+    @FunctionalInterface
+    public interface IntegerArguments {
+        ArgumentType<Integer> between(int min, int max);
+    }
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, String prefix) {
+        register(dispatcher, prefix, IntegerArgumentType::integer);
+    }
+
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher, String prefix,
+                                IntegerArguments integers) {
         dispatcher.register(Commands.literal(prefix)
                 .requires(CommandPermissionHelper.admin())
                 .executes(ctx -> showHelp(ctx, prefix))
@@ -49,12 +65,12 @@ public class CacheGenerateCommand {
                                 .executes(CacheGenerateCommand::generateDimension)
                                 .then(Commands.literal("--force")
                                         .executes(CacheGenerateCommand::generateDimensionForce))
-                                .then(Commands.argument("x", IntegerArgumentType.integer())
-                                        .then(Commands.argument("z", IntegerArgumentType.integer())
+                                .then(Commands.argument("x", integers.between(Integer.MIN_VALUE, Integer.MAX_VALUE))
+                                        .then(Commands.argument("z", integers.between(Integer.MIN_VALUE, Integer.MAX_VALUE))
                                                 .executes(CacheGenerateCommand::generateSingleRegion)))))
                 .then(Commands.literal("radius")
                         .executes(CacheGenerateCommand::showRadius)
-                        .then(Commands.argument("regions", IntegerArgumentType.integer(0))
+                        .then(Commands.argument("regions", integers.between(0, Integer.MAX_VALUE))
                                 .executes(CacheGenerateCommand::setRadius)))
                 .then(Commands.literal("status")
                         .executes(CacheGenerateCommand::showStatus))
@@ -64,13 +80,13 @@ public class CacheGenerateCommand {
                                 .executes(CacheGenerateCommand::setIncrementalOff))
                         .then(Commands.literal("tick")
                                 .executes(CacheGenerateCommand::setIncrementalTick)
-                                .then(Commands.argument("interval", IntegerArgumentType.integer(2400, 72000))
+                                .then(Commands.argument("interval", integers.between(2400, 72000))
                                         .executes(CacheGenerateCommand::setIncrementalTickInterval)))
                         .then(Commands.literal("scheduled")
                                 .executes(CacheGenerateCommand::setIncrementalScheduled)
-                                .then(Commands.argument("hour", IntegerArgumentType.integer(0, 23))
+                                .then(Commands.argument("hour", integers.between(0, 23))
                                         .executes(CacheGenerateCommand::setScheduledTimeDefaultMinute)
-                                        .then(Commands.argument("minute", IntegerArgumentType.integer(0, 59))
+                                        .then(Commands.argument("minute", integers.between(0, 59))
                                                 .executes(CacheGenerateCommand::setScheduledTime)))))
                 .then(Commands.literal("reloadconfig")
                         .executes(CacheGenerateCommand::reloadConfig))

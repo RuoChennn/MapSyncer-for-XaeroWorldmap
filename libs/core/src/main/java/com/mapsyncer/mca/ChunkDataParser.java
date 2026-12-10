@@ -60,6 +60,21 @@ public class ChunkDataParser {
     );
 
     /**
+     * Reads the chunk generation status.
+     * Minecraft 26.4 renamed the key from {@code Status} to {@code status}; older worlds keep the old key.
+     *
+     * @param chunkNbt chunk NBT data
+     * @return the status, or an empty string when neither key is present
+     */
+    private static String readStatus(Tag.Compound chunkNbt) {
+        String status = chunkNbt.getString("status");
+        if (!status.isEmpty()) {
+            return status;
+        }
+        return chunkNbt.getString("Status");
+    }
+
+    /**
      * 判断区块状态是否应该跳过
      *
      * <p>参考 Xaero WorldDataReader: 接受 >= FEATURES 状态的区块</p>
@@ -128,7 +143,7 @@ public class ChunkDataParser {
         // 检查chunk状态 - 只处理已生成地形的区块
         // 区块生成顺序：empty -> structure_starts -> structure_references -> biomes -> noise -> surface -> ...
         // 只有 surface 及之后的状态才有实际地形数据
-        String status = chunkNbt.getString("Status");
+        String status = readStatus(chunkNbt);
 
         // 跳过未生成地形的早期状态
         if (shouldSkipChunk(status)) {

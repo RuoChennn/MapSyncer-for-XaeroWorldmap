@@ -9,7 +9,7 @@ set SWITCHED=0
 
 echo ============================================
 echo   MapSyncer Build: ALL 26.1
-echo   (Fabric + NeoForge, Loom 1.16 + Gradle 9.4.0)
+echo   (Fabric + NeoForge, Loom 1.19 + Gradle 9.8.2)
 echo ============================================
 
 findstr /r /b /c:"include 'mc-26.1:fabric'" "%SETTINGS_FILE%" >nul 2>&1
