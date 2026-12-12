@@ -230,8 +230,7 @@ public class ClientHashManager {
                                     String relativePath = buildRelativePath(zipPath, serverDir);
                                     TimestampHashEntry cached = cachedTimestamps.get(relativePath);
                                     if (targets != null) {
-                                        String dimension = targets.root().relativize(zipPath).getName(0).toString();
-                                        String scopedKey = ClientMapTargets.cacheKey(targets.folders().get(dimension), relativePath);
+                                        String scopedKey = ClientMapTargets.cacheKey(targets.root(), zipPath, relativePath);
                                         TimestampHashEntry scoped = cachedTimestamps.get(scopedKey);
                                         if (scoped != null) {
                                             cached = scoped;
@@ -451,10 +450,10 @@ public class ClientHashManager {
 
         // Parse path components
         // 客户端路径格式：
-        // 地表：dimension/mw$worldId/regionX_regionZ (3 parts)
-        // 洞穴：dimension/mw$worldId/caves/layer/regionX_regionZ (5 parts)
+        // 地表：dimension/[multiworld/]regionX_regionZ
+        // 洞穴：dimension/[multiworld/]caves/layer/regionX_regionZ
         String[] parts = relative.split("/");
-        if (parts.length < 3) {
+        if (parts.length < 2) {
             LOGGER.warn("Unexpected path format: {}", relative);
             return relative;
         }

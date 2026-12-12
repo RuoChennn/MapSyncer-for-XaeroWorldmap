@@ -12,7 +12,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** The Xaero folders used for both the request metadata and its response. */
+/** The Xaero folders used for both halves of a multiplayer sync request. */
 record ClientMapTargets(Path root, Map<String, String> folders) {
     private static final Pattern REGION = Pattern.compile("(?:caves/-?\\d+/)?-?\\d+_-?\\d+\\.zip");
 
@@ -22,16 +22,22 @@ record ClientMapTargets(Path root, Map<String, String> folders) {
     }
 
     static ClientMapTargets capture(Path root) throws IOException {
-        Map<String, String> folders = new HashMap<>(XaeroReflectionHelper.getSelectedMultiworlds());
-        folders.keySet().removeIf(dimension -> !DimensionPathMapping.isSafeXaeroFolder(dimension));
+        return capture(root, XaeroReflectionHelper.getSelectedMultiworlds());
+    }
+
+    static ClientMapTargets capture(Path root, Map<String, String> selections) throws IOException {
+        Map<String, String> folders = new HashMap<>(selections);
+        // In multiplayer an empty selection means Xaero has not loaded that dimension's map.
+        folders.entrySet().removeIf(entry -> entry.getValue().isEmpty()
+                || !DimensionPathMapping.isSafeXaeroFolder(entry.getKey()));
         if (Files.isDirectory(root)) {
             try (var dims = Files.newDirectoryStream(root, Files::isDirectory)) {
                 for (Path dim : dims) {
                     String name = dim.getFileName().toString();
                     if (DimensionPathMapping.isSafeXaeroFolder(name) && !folders.containsKey(name)) {
-                        Path fallback = XaeroMapDataHandler.findExistingMwDir(dim);
+                        String fallback = XaeroMapDataHandler.findExistingMultiworldFolder(dim);
                         if (fallback != null) {
-                            folders.put(name, fallback.getFileName().toString());
+                            folders.put(name, fallback);
                         }
                     }
                 }
@@ -46,22 +52,26 @@ record ClientMapTargets(Path root, Map<String, String> folders) {
 
     boolean includes(Path file) {
         Path relative = root.relativize(file);
-        if (relative.getNameCount() < 2) {
+        String folder = regionFolder(relative);
+        if (folder == null || !folder.equals(folders.get(relative.getName(0).toString()))) {
             return false;
         }
-        String folder = folders.get(relative.getName(0).toString());
-        if (folder == null) {
-            return false;
-        }
-        int firstRegionComponent = 1;
-        if (!folder.isEmpty()) {
-            if (relative.getNameCount() < 3 || !folder.equals(relative.getName(1).toString())) {
-                return false;
-            }
-            firstRegionComponent++;
-        }
+        int firstRegionComponent = folder.isEmpty() ? 1 : 2;
         return REGION.matcher(relative.subpath(firstRegionComponent, relative.getNameCount())
                 .toString().replace('\\', '/')).matches();
+    }
+
+    private static String regionFolder(Path relative) {
+        // A surface ZIP has one component after the folder, a cave ZIP has caves/<layer>/<file>.
+        return switch (relative.getNameCount()) {
+            case 2, 4 -> "";
+            case 3, 5 -> relative.getName(1).toString();
+            default -> null;
+        };
+    }
+
+    static String cacheKey(Path root, Path regionFile, String protocolKey) {
+        return cacheKey(regionFolder(root.relativize(regionFile)), protocolKey);
     }
 
     static String cacheKey(String folder, String protocolKey) {
@@ -71,6 +81,6 @@ record ClientMapTargets(Path root, Map<String, String> folders) {
 
     static boolean stillSelected(String dimension, String folder) {
         String current = XaeroReflectionHelper.getSelectedMultiworld(dimension);
-        return current == null || folder == null || current.equals(folder);
+        return current == null || current.isEmpty() || folder == null || current.equals(folder);
     }
 }

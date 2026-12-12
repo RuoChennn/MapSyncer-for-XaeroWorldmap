@@ -1,0 +1,98 @@
+package com.mapsyncer.client;
+
+import com.mapsyncer.network.payload.ChunkMapData;
+import com.mapsyncer.util.HashUtils;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+public final class ClientMapTargetsRegression {
+    private static final int SERVER_WORLD_ID = 123;
+
+    public static void main(String[] args) throws Exception {
+        Path root = Path.of(args[0]).toAbsolutePath();
+        Files.createDirectories(root.resolve("DIM1/mw$end"));
+        Files.createDirectories(root.resolve("DIM1/caves"));
+        Files.createDirectories(root.resolve("DIM-1/mw$nether"));
+        Files.createDirectories(root.resolve("DIM-1/caves/3"));
+        Files.createDirectories(root.resolve("null/mw$other"));
+        Files.createDirectories(root.resolve("example$moon/caves"));
+        byte[] data = regionZip();
+
+        try {
+            // Replicate a ZIP and scoped timestamp left at the dimension root by older clients.
+            var misplaced = new ChunkMapData(9, 9, "DIM1", data);
+            write(root, misplaced, true, "", "DIM1/9_9.zip");
+            write(root, new ChunkMapData(8, 8, "null", data), false, "mw$other", "null/mw$other/8_8.zip");
+            Map<String, String> selections = Map.of("DIM1", "", "DIM-1", "", "null", "cm$converted", "example$moon", "");
+            var targets = ClientMapTargets.capture(root, selections);
+            write(root, new ChunkMapData(-4, -3, "DIM1", data), false,
+                    targets.folder("DIM1", SERVER_WORLD_ID), "DIM1/mw$end/-4_-3.zip");
+            write(root, new ChunkMapData(0, 0, "DIM-1", data, 0, 3), false,
+                    targets.folder("DIM-1", SERVER_WORLD_ID), "DIM-1/mw$nether/caves/3/0_0.zip");
+            write(root, new ChunkMapData(0, 0, "DIM-1", data, 0, 5), false,
+                    targets.folder("DIM-1", SERVER_WORLD_ID), "DIM-1/mw$nether/caves/5/0_0.zip");
+            write(root, new ChunkMapData(-1, -1, "null", data), false,
+                    targets.folder("null", SERVER_WORLD_ID), "null/cm$converted/-1_-1.zip");
+            write(root, new ChunkMapData(0, 0, "example$moon", data), false,
+                    targets.folder("example$moon", SERVER_WORLD_ID), "example$moon/mw$123/0_0.zip");
+
+            ClientTimestampCache.getInstance(root).save();
+            ClientTimestampCache.resetInstance();
+            var next = scan(ClientMapTargets.capture(root, selections));
+            check(next.isSuccess() && next.meta().keySet().equals(Set.of(
+                    "DIM1/-4_-3", "DIM-1/caves/3/0_0", "DIM-1/caves/5/0_0", "null/-1_-1", "example$moon/0_0")),
+                    "repeat scan reports exactly the synced ZIPs in the resolved folders: " + next.meta().keySet());
+            String hash = HashUtils.computeFileHash(root.resolve("DIM1/mw$end/-4_-3.zip"));
+            check(next.meta().values().stream().allMatch(meta -> hash.equals(meta.hash())),
+                    "repeat scan uses the hash stored by the write queue");
+
+            var nativeView = scan(new ClientMapTargets(root, Map.of("DIM1", "")));
+            check(nativeView.isSuccess() && nativeView.meta().keySet().equals(Set.of("DIM1/9_9")),
+                    "native view still scans dimension-root surface ZIPs");
+        } finally {
+            ClientSyncWriteQueue.shutdown();
+            ClientHashManager.shutdown();
+        }
+        System.out.println("ClientMapTargetsRegression passed");
+    }
+
+    private static void write(Path root, ChunkMapData chunk, boolean integratedHost, String folder,
+            String expectedPath) throws Exception {
+        var result = new CompletableFuture<XaeroMapDataHandler.RegionWriteResult>();
+        ClientSyncWriteQueue.submit(chunk, root, SERVER_WORLD_ID, ClientTimestampCache.getInstance(root),
+                integratedHost, folder, ClientSyncSession.get().generation(), result::complete);
+        var written = result.get(10, TimeUnit.SECONDS);
+        check(written != null && written.outputFile().equals(root.resolve(expectedPath)),
+                "expected " + expectedPath + ", got " + written);
+    }
+
+    private static MetaScanResult scan(ClientMapTargets targets) throws Exception {
+        // Use the production scan while leaving the Minecraft progress overlay inactive.
+        var method = ClientHashManager.class.getDeclaredMethod("computeMetaForSyncWorker",
+                Path.class, boolean.class, Path.class, ClientTimestampCache.class, ClientMapTargets.class);
+        method.setAccessible(true);
+        Path root = targets.root();
+        return (MetaScanResult) method.invoke(null, root, false, root, ClientTimestampCache.getInstance(root), targets);
+    }
+
+    private static byte[] regionZip() throws Exception {
+        var output = new ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(output)) {
+            zip.putNextEntry(new ZipEntry("region"));
+            zip.write(new byte[]{1, 2, 3, 4});
+        }
+        return output.toByteArray();
+    }
+
+    private static void check(boolean value, String message) {
+        if (!value) throw new AssertionError(message);
+    }
+}

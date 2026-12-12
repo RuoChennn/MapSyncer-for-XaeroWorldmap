@@ -125,10 +125,7 @@ public final class ClientSyncWriteQueue {
                                     return false;
                                 }
                                 if (tsCache != null) {
-                                    Path dimensionDir = serverDir.resolve(chunk.dimension);
-                                    String folder = dimensionDir.equals(prepared.mwDir())
-                                            ? "" : prepared.mwDir().getFileName().toString();
-                                    tsCache.update(ClientMapTargets.cacheKey(folder,
+                                    tsCache.update(ClientMapTargets.cacheKey(serverDir, prepared.outputFile(),
                                             XaeroMapDataHandler.buildRelativePathForCache(chunk)),
                                             chunk.timestampSeconds, prepared.crc32Hash());
                                 }
