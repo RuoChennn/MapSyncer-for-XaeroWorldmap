@@ -85,7 +85,7 @@ build_notes = "Same G4 source as 26.1/26.2; protocol 777; NeoForge 26.3.0.90; Fa
 [g4_264]
 path = "libs/mc-26"
 anchor = "26.4"
-includes = ["26.4", "26.4.1]
+includes = ["26.4", "26.4.1"]
 excludes = ["1.x", "26.1.x", "26.2", "26.3", "26.5+"]
 jdk = 25
 jar_suffix = "26.4"
