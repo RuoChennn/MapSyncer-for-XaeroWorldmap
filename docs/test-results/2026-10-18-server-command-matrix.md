@@ -2,7 +2,7 @@
 
 日期：2026-10-18
 
-配套执行 skill：[mapsyncer-server-command-test](../../.agents/skills/mapsyncer-server-command-test/SKILL.md)。
+配套执行 skill：mapsyncer-server-command-test。
 
 ## 1.21.1 组合总览
 

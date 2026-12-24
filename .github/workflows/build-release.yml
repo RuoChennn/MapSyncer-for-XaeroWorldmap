@@ -43,6 +43,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      - name: Verify source layout and fastbuild targets
+        run: python -B scripts\testing\verify-project-layout.py
+
       - name: Prepare Gradle and JDK toolchains
         if: inputs.target != '26.4'
         run: call scripts\setup-deps.bat -Quick -SkipJdk -NoPause
@@ -72,6 +75,10 @@ jobs:
       - name: Verify standalone 26.4 JARs
         if: inputs.target == '26.4'
         run: python scripts\testing\verify-release-jars.py --strict-output --minecraft 26.4
+
+      - name: Run sync and filesystem regressions
+        if: inputs.target != '26.4'
+        run: call scripts\fastbuild\build-target.bat regression
 
       - uses: actions/upload-artifact@v7
         with:

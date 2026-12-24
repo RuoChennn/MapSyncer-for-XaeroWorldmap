@@ -74,11 +74,19 @@ def launch(args, cwd, work, name, jdk=None):
                                    stdout=out, stderr=err, creationflags=subprocess.CREATE_NO_WINDOW)
     return process.pid
 
+def required_child(value, directory):
+    path, root = Path(value).resolve(), directory.resolve()
+    if path == root or not path.is_relative_to(root):
+        raise ValueError(f'Expected a path inside {root}: {path}')
+    return path
+
+
 def begin(args):
-    client, server, jar = Path(args.client).resolve(), Path(args.server).resolve(), Path(args.jar).resolve()
-    assert client.is_relative_to(CLIENT_ROOT.resolve()) and client != CLIENT_ROOT.resolve()
-    assert server.is_relative_to(SERVER_ROOT.resolve()) and server != SERVER_ROOT.resolve()
-    assert jar.is_relative_to((ROOT / 'output').resolve()) and jar.is_file()
+    client = required_child(args.client, CLIENT_ROOT)
+    server = required_child(args.server, SERVER_ROOT)
+    jar = required_child(args.jar, ROOT / 'output')
+    if not jar.is_file():
+        raise ValueError(f'Missing release JAR: {jar}')
     if not local_port_free(25565):
         raise RuntimeError('25565 is already in use; do not stop an unrelated process')
     stamp = time.strftime('%Y%m%d-%H%M%S')
@@ -298,6 +306,18 @@ def collect(manifest, work, name):
     print('Evidence collected. NEEDS_REVIEW: command acceptance alone is insufficient for PASS.')
 
 def restore(manifest, work):
+    instances = (required_child(manifest['client'], CLIENT_ROOT),
+                 required_child(manifest['server'], SERVER_ROOT))
+    work = required_child(work, ROOT / 'cache/tmp/client-regression')
+    targets = list(manifest['deployed']) + list(manifest.get('absent', []))
+    for backup in manifest['backups']:
+        required_child(backup['backup'], work / 'backups')
+        targets.append(backup['original'])
+    for target in targets:
+        target = Path(target).resolve()
+        if not any(target != instance and target.is_relative_to(instance) for instance in instances):
+            raise ValueError(f'Recovery path left the fixed test instances: {target}')
+
     if not local_port_free(25565):
         raise RuntimeError('Stop this session server and client before restoring jars/config')
     for pid in manifest['processes'].values():
@@ -314,8 +334,6 @@ def restore(manifest, work):
     for original in manifest.get('absent', []):
         path = Path(original)
         if path.exists():
-            if not any(path.resolve().is_relative_to(Path(manifest[side]).resolve()) for side in ['client', 'server']):
-                raise RuntimeError('Recovery path left fixed test instance')
             path.unlink()
     manifest['restored'] = time.time()
     save(work / 'session.json', manifest)
@@ -344,9 +362,10 @@ def main():
     if args.action == 'begin':
         begin(args)
         return
-    session = Path(args.session).resolve()
-    assert session.is_relative_to((ROOT / 'cache/tmp/client-regression').resolve())
+    session = required_child(args.session, ROOT / 'cache/tmp/client-regression')
     manifest = json.loads(session.read_text(encoding='utf-8'))
+    required_child(manifest['client'], CLIENT_ROOT)
+    required_child(manifest['server'], SERVER_ROOT)
     work = session.parent
     manifest['_session_dir'] = str(work)
     if args.action == 'server': start_server(manifest, work)

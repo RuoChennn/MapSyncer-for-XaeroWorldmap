@@ -246,13 +246,13 @@ platforms/fabric/1.21.1/src/
 
 本次修复创建了完整的 Fabric 1.21.1 开发规范文档：
 
-1. **[README.md](README.md)** - 文档索引
-2. **[development-guide.md](development-guide.md)** - 开发指南总览
-3. **[fabric-mod-json-spec.md](fabric-mod-json-spec.md)** - fabric.mod.json 规范
-4. **[loom-configuration.md](loom-configuration.md)** - Loom 构建配置
-5. **[code-separation.md](code-separation.md)** - 代码分离最佳实践
-6. **[networking.md](networking.md)** - 网络编程规范
-7. **[project-structure.md](project-structure.md)** - 项目结构说明
+1. **`README.md`** - 文档索引
+2. **`development-guide.md`** - 开发指南总览
+3. **fabric-mod-json-spec.md** - fabric.mod.json 规范
+4. **`loom-configuration.md`** - Loom 构建配置
+5. **code-separation.md** - 代码分离最佳实践
+6. **networking.md** - 网络编程规范
+7. **`project-structure.md`** - 项目结构说明
 
 ## 后续工作
 

@@ -6,6 +6,7 @@ import com.mapsyncer.util.HashUtils;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -57,6 +58,17 @@ public final class ClientMapTargetsRegression {
             var nativeView = scan(new ClientMapTargets(root, Map.of("DIM1", "")));
             check(nativeView.isSuccess() && nativeView.meta().keySet().equals(Set.of("DIM1/9_9")),
                     "native view still scans dimension-root surface ZIPs");
+
+            var inFlight = ClientMapTargets.capture(root, selections);
+            Path later = Files.createDirectories(root.resolve("DIM1/mw$later"));
+            Files.setLastModifiedTime(later, FileTime.fromMillis(System.currentTimeMillis() + 60_000));
+            var nextRequest = ClientMapTargets.capture(root, selections);
+            check(nextRequest.folder("DIM1", SERVER_WORLD_ID).equals("mw$later"),
+                    "a new request sees the newer fallback directory");
+            write(root, new ChunkMapData(3, 4, "DIM1", data), false, inFlight.folder("DIM1", SERVER_WORLD_ID),
+                    "DIM1/mw$end/3_4.zip");
+            check(scan(inFlight).meta().containsKey("DIM1/3_4"),
+                    "an in-flight request scans and writes the captured folder even if a newer one appears");
         } finally {
             ClientSyncWriteQueue.shutdown();
             ClientHashManager.shutdown();
