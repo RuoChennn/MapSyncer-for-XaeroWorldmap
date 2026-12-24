@@ -21,6 +21,28 @@ class ClientSessionRegression(unittest.TestCase):
                 session.start_client(manifest, ROOT / 'cache/tmp', None)
         self.assertEqual(manifest['processes'], {'client': 123})
 
+    def test_deployment_requires_fixed_client(self):
+        with self.assertRaisesRegex(ValueError, 'Expected a path inside'):
+            session.begin(argparse.Namespace(client=str(ROOT)))
+
+    def test_restore_validates_all_destinations_before_writing(self):
+        cache = ROOT / 'cache/tmp/client-session-tests'
+        cache.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache) as folder:
+            root = Path(folder)
+            client, server = root / 'clients/one', root / 'servers/one'
+            work = root / 'cache/tmp/client-regression/session'
+            untouched = root / 'outside.txt'
+            untouched.write_text('keep')
+            manifest = {
+                'client': str(client), 'server': str(server), 'deployed': [],
+                'backups': [{'backup': str(work / 'backups/one'), 'original': str(untouched)}],
+            }
+            with patch.multiple(session, ROOT=root, CLIENT_ROOT=client.parent, SERVER_ROOT=server.parent):
+                with self.assertRaisesRegex(ValueError, 'Recovery path left the fixed test instances'):
+                    session.restore(manifest, work)
+            self.assertEqual(untouched.read_text(), 'keep')
+
     def test_server_only_deployment_restores_both_sides(self):
         cache = ROOT / 'cache/tmp/client-session-tests'
         cache.mkdir(parents=True, exist_ok=True)

@@ -65,7 +65,6 @@ CRC32Tool.class
 
 # 本地临时测试产物（统一存放，不参与构建与提交）
 /cache/*
-!/cache/README.md
 
 # 根目录构建日志（本地调试产物）
 /*.log

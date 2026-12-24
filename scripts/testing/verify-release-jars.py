@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 import re
+import subprocess
+import tomllib
 import zipfile
 
 root = Path(__file__).resolve().parents[2]
@@ -20,9 +22,13 @@ if release_tag:
         raise SystemExit(f'Invalid release tag: {release_tag}. Expected vMAJOR.MINOR.PATCH with an optional prerelease suffix.')
     if release_tag != f'v{version}':
         raise SystemExit(f'Release tag {release_tag} does not match gradle.properties mod_version={version}.')
-targets = {'fabric': ['1.20', '1.21', '1.21.11', '26.1', '26.2', '26.3', '26.4'],
-           'forge': ['1.20', '1.21', '1.21.11'],
-           'neoforge': ['1.21', '1.21.11', '26.1', '26.2', '26.3', '26.4']}
+matrix = tomllib.loads((root / 'gradle/versions.toml').read_text(encoding='utf-8'))
+targets = {}
+for group in matrix.values():
+    for adapter in group.get('glue', ()):
+        version_dir, loader = adapter.split('/')
+        suffix = group.get('jar_suffix', version_dir.removeprefix('mc-'))
+        targets.setdefault(loader, []).append(suffix)
 required = ['com/mapsyncer/server/SyncRadiusPolicy.class', 'com/mapsyncer/server/ServerSyncHandlerLogic.class',
             'com/mapsyncer/platform/Platform.class', 'com/mapsyncer/mca/RegionConverterStandalone.class',
             'com/mapsyncer/net/jpountz/lz4/LZ4Factory.class',
@@ -47,6 +53,15 @@ for loader, versions in targets.items():
                 strings = json.loads(jar.read(f'assets/mapsyncer/lang/{lang}.json'))
                 if 'mapsyncer.command.radius_status' not in strings:
                     raise RuntimeError(f'{path.name}: missing radius translation')
+        if (loader, mc) == ('forge', '1.20'):
+            javap = str(Path(os.environ['JAVA_HOME']) / 'bin/javap') if os.environ.get('JAVA_HOME') else 'javap'
+            bytecode = subprocess.run(
+                [javap, '-c', '-classpath', str(path), 'com.mapsyncer.server.CacheGenerateCommand'],
+                check=True, capture_output=True, text=True,
+            ).stdout
+            command_owner = 'Method net/minecraft/commands/Commands.'
+            if command_owner + 'm_82127_:' not in bytecode or command_owner + 'literal:' in bytecode:
+                raise RuntimeError(f'{path.name}: CacheGenerateCommand was not reobfuscated to Forge 1.20.1 SRG')
         results.append(dict(jar=path.name, sha256=hashlib.sha256(path.read_bytes()).hexdigest(), bytes=path.stat().st_size))
 if args.strict_output:
     expected = {result['jar'] for result in results}

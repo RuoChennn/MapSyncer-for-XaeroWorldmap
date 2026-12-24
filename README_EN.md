@@ -4,7 +4,7 @@ A multi-platform Minecraft mod that converts server-side explored / pre-generate
 
 > **Use case**: Players joining an established server, or servers using Chunky for pre-generation — sync the map and cut redundant exploration.
 
-Chinese README: [`README.md`](README.md) · Full module list: [`docs/features.md`](docs/features.md)
+Chinese README: [`README.md`](README.md)
 
 ---
 
@@ -28,7 +28,7 @@ These updates remain part of **v1.0.4**, with no version bump:
 
 **Validation limits:** Runtime results used different JAR stages and do not establish full coverage of the final build. LAN guest login was blocked by an invalid session; the other 13 client combinations, slow-network behavior and some disconnect races remain untested. The October 20 Xaero directory-reuse implementation passed all 14 target builds, single-file JAR checks, the existing 15,187 assertions and 28 new directory / filesystem assertions. In-game notice display, directory reuse and LAN guest behavior have not been retested. Legacy standalone caches are not deleted automatically.
 
-> See [regression results](docs/regression-results-2026-10-19.md), [server matrix results](docs/server-command-matrix-results.md) and the [client regression workflow](docs/client-regression-flow.md) for scope and remaining checks. Historical changelog: [`CHANGELOG.md`](CHANGELOG.md).
+> See [regression results](docs/regression-results-2026-10-19.md) and [server matrix results](docs/server-command-matrix-results.md) for scope and remaining checks. Historical changelog: [`CHANGELOG.md`](CHANGELOG.md).
 
 ### v1.0.3 -> v1.0.4 (2026-06-13 – 2026-07-01)
 
@@ -218,27 +218,7 @@ Packs all dimensions (including cave layers) into `Multiplayer_<name>/<dim>/mw$<
 
 ---
 
-## Project Structure
-
-```
-libs/common/          Shared business logic
-libs/core/            Pure Java MCA/NBT + MapPackager
-libs/platform-api/    Platform API + payloads
-libs/mc-1.20/ … mc-26/   G1–G4 MC API anchors
-
-mc-{version}/{fabric|forge|neoforge}/   Loader glue
-```
-
-### Pipeline
-
-```
-MCA (region/*.mca) → parse → convert → region.zip (Xaero 6.8)
-  → GenerationCache → optional incremental scan
-  → network (hash / view priority / batch / rate limit)
-  → stream into mw$worldId/ → Xaero requestLoad
-```
-
-### Storage & dimension mapping
+## Storage & dimension mapping
 
 Same layout as the Chinese README (`server_map_cache/`, `xaero/world-map/` with `XaeroWorldMap` fallback; `null` / `DIM-1` / `DIM1` / `namespace$path`).
 
@@ -246,19 +226,11 @@ Same layout as the Chinese README (`server_map_cache/`, `xaero/world-map/` with 
 
 ## Build
 
-```bash
-./gradlew build -x test --parallel
-./gradlew :mc-1.21.1:forge:build -x test
-./gradlew buildPackager
-scripts/fastbuild/build-all.bat
-scripts/fastbuild/build-target.bat all
+On Windows, run `cmd /c scripts\fastbuild\build-target.bat fabric-1.21.1`. Use target `all` for the full release matrix or `packager` for the offline packager.
 
-# Linux / WSL
-bash scripts/fastbuild/build-all.sh
-bash scripts/fastbuild/build-packager.sh
-```
+On Linux or WSL, run `bash scripts/fastbuild/build-all.sh` or `bash scripts/fastbuild/build-packager.sh`.
 
-Mod JARs: each module `build/libs/` · collected under root `output/` for packager / `buildAll`.
+Find the collected artifacts in `output/`.
 
 ---
 

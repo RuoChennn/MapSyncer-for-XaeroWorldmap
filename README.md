@@ -26,7 +26,7 @@
 
 **验证边界**：上述真机结果来自不同阶段的 JAR，不能合并表述为最终版本全功能通过。LAN 访客因无效会话未完成登录，其余 13 个客户端组合及慢网络、部分断线竞争等项目尚未完成。10 月 20 日的 Xaero 目录复用实现已通过全部 14 目标构建、单文件 JAR 核验、原有 15,187 项回归和新增 28 项目录 / 文件断言，仍未重新进行游戏内提示、目录复用与 LAN 访客验证。旧版本遗留的独立缓存不自动删除。
 
-> 实际范围与限制见 [本轮回归结果](docs/regression-results-2026-10-19.md)、[服务端命令矩阵结果](docs/server-command-matrix-results.md)；后续步骤见 [客户端回归流程](docs/client-regression-flow.md)。历史更新日志见 [`CHANGELOG.md`](CHANGELOG.md)。
+> 实际范围与限制见 [本轮回归结果](docs/regression-results-2026-10-19.md)、[服务端命令矩阵结果](docs/server-command-matrix-results.md)。历史更新日志见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ### v1.0.4（2026-08-29）— 跨地址缓存复用 + 超时重发兜底
 
@@ -69,8 +69,6 @@
 | 26.3 | — | ✅ | ✅ |
 | 26.4 | — | ✅ | ✅ |
 
-> 详细平台兼容性信息见 [`docs/features.md`](docs/features.md)
-
 ### 客户端依赖
 
 支持独立服务器和内置服务器（单人游戏及局域网共享）。作为本地世界房主时，直接复用 Xaero 实际地图目录及所选多世界地图作为同步数据源，地表与洞穴无需再保存一份 MapSyncer 地图缓存。房主可使用 MapSyncer 生成和配置调整命令，也可使用 Xaero 的“Convert All Regions（转换所有区域）”；房主不能手动或自动同步自己的地图，LAN 访客正常同步房主当前地图。
@@ -89,8 +87,6 @@
 ---
 
 ## 功能特性
-
-> 按模块的完整说明见 [`docs/features.md`](docs/features.md)。
 
 | 特性 | 说明 |
 |------|------|
@@ -300,86 +296,7 @@ java -jar mapsyncer-packager.jar -c ./cache -d ./world -o output.zip
 
 ---
 
-## 项目结构
-
-```
-libs/                   抽象库层（平台无关，编译为独立 JAR）
-├── core/               纯 Java 核心：MCA/NBT 解析、工具类、MapPackager
-├── platform-api/       平台抽象接口、网络 Payload 定义
-├── common/             客户端/服务端共享逻辑（同步、缓存、自动同步管理器）
-├── mc-1.20/            G1 锚点源码（1.20.1 API）
-├── mc-1.21/            G2 锚点源码（1.21.1 API）
-├── mc-1.21.11/         G3 锚点源码（1.21.11 API）
-└── mc-26/              G4 锚点源码（26.x API）
-
-mc-1.20.1/              1.20.1 胶水层（Loader + Platform 实现）
-├── fabric/
-└── forge/
-
-mc-1.21.1/              1.21.1 胶水层
-├── fabric/
-├── forge/
-└── neoforge/
-
-mc-1.21.11/             1.21.11 胶水层
-├── fabric/
-├── forge/
-└── neoforge/
-
-mc-26.1/                26.1 胶水层（协议 775）
-├── fabric/
-└── neoforge/
-
-mc-26.2/                26.2 胶水层（协议 776，复用 libs/mc-26）
-├── fabric/
-└── neoforge/
-
-mc-26.3/                26.3 胶水层（协议 777，复用 libs/mc-26）
-├── fabric/
-└── neoforge/
-
-mc-26.4/                26.4 胶水层（协议 778，复用 libs/mc-26）
-├── fabric/
-└── neoforge/
-```
-
-### 工作流
-
-```
-服务端 MCA 文件 (region/*.mca)
-        │
-        ▼
-    MCA 解析器（纯 Java，不依赖 Xaero）
-   解压 → NBT 解析 → 提取区块数据
-        │
-        ▼
-   区域转换 (RegionConverterStandalone)
-        │
-        ▼
-压制成 Xaero 格式 (region.zip)
-        │
-        ▼
-  时间戳+哈希缓存 (GenerationCache)
-        │
-        ▼
-    增量更新处理器（可选）
-  TICK 模式 / SCHEDULED 模式
-        │
-        ▼
-    网络同步协议
-  哈希比对 → 视距优先排序
-  分批传输 + 速度限制
-        │
-        ▼
-    流式加载接收
-  边接收边写入（mw$worldId/）
-        │
-        ▼
-   Xaero 加载触发（反射调用）
-  requestLoad → 地图重新渲染
-```
-
-### 文件存储
+## 文件存储
 
 ```
 服务端:
@@ -411,29 +328,11 @@ mc-26.4/                26.4 胶水层（协议 778，复用 libs/mc-26）
 
 ## 构建
 
-```bash
-# 构建所有活跃平台（并行）
-./gradlew build -x test --parallel
+Windows：`cmd /c scripts\fastbuild\build-target.bat fabric-1.21.1`。目标 `all` 构建完整发布矩阵，`packager` 构建离线打包工具。
 
-# 构建单个平台
-./gradlew :mc-1.21.1:forge:build -x test
-./gradlew :mc-1.21.1:fabric:build -x test
+Linux 或 WSL：`bash scripts/fastbuild/build-all.sh` 或 `bash scripts/fastbuild/build-packager.sh`。
 
-# 构建 MapPackager 独立工具
-./gradlew buildPackager
-
-# 快捷脚本
-scripts/fastbuild/build-all.bat              # 构建全部活跃平台
-scripts/fastbuild/build-forge-1.20.1.bat     # 构建指定平台
-scripts/fastbuild/build-packager.bat         # 构建 MapPackager
-scripts/fastbuild/build-target.bat all       # 通用 cmd 入口，构建全部
-
-# Linux / WSL
-bash scripts/fastbuild/build-all.sh
-bash scripts/fastbuild/build-packager.sh
-```
-
-产物输出：mod JAR 到各平台模块的 `build/libs/` 目录，`buildPackager` 和 `buildAll` 额外收集到根目录 `output/`。
+产物收集到 `output/`。
 
 ---
 
