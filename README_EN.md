@@ -14,7 +14,7 @@ A multi-platform Minecraft mod that converts server-side explored / pre-generate
 
 ## Build targets
 
-These are the targets in the [version matrix](gradle/versions.toml). JAR filenames use `1.20` for 1.20.1 and `1.21` for 1.21.1.
+These are the targets in the [version matrix](gradle/versions.toml). JAR filenames use `1.20` for 1.20.1 and `1.21` for 1.21.1. For 26.4.1, use the `26.4` JAR for your loader.
 
 | MC Version | Java | Forge | NeoForge | Fabric |
 |------------|:----:|:-----:|:--------:|:------:|
@@ -24,7 +24,7 @@ These are the targets in the [version matrix](gradle/versions.toml). JAR filenam
 | 26.1 | 25 | — | ✅ | ✅ |
 | 26.2 | 25 | — | ✅ | ✅ |
 | 26.3 | 25 | — | ✅ | ✅ |
-| 26.4 | 25 | — | ✅ | ✅ |
+| 26.4 / 26.4.1 | 25 | — | ✅ | ✅ |
 
 ### Single-player and LAN
 
@@ -176,7 +176,7 @@ With auto-sync enabled, unfinished sync (`needsResume`) is preferred on join; sk
 Build the packager as described below and extract `output/mapsyncer-packager-<version>.zip`. Run this example from the extracted directory, adjusting the JAR name and cache path as needed.
 
 ```bash
-java -jar mapsyncer-packager-1.0.5.jar -c ./server_map_cache -o map.zip -a play.example.com -w 42
+java -jar mapsyncer-packager-1.0.6.jar -c ./server_map_cache -o map.zip -a play.example.com -w 42
 ```
 
 Both `-c` (existing cache) and `-o` (output ZIP) are required. Supply the server address with `-a` or a folder name with `-s` (default `Server`). Use `--help` for all options.
