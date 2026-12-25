@@ -60,6 +60,7 @@ sources = [
     'tests/regression/SyncBackpressureRegression.java',
     'tests/regression/ClientMapTargetsRegression.java',
     'libs/platform-api/src/main/java/com/mapsyncer/platform/XaeroReflectionHelper.java',
+    'libs/common/src/main/java/com/mapsyncer/client/PendingRegionLoad.java',
     'tests/regression/XaeroReloadRegression.java',
 ]
 subprocess.run([JAVAC, '--release', '17', '-encoding', 'UTF-8', '-cp', classpath,

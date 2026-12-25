@@ -740,19 +740,23 @@ public final class XaeroReflectionHelper {
         }
     }
 
+    public enum ReloadAction { SKIP, RETRY, RELOAD }
+
     /**
      * A leaf can be only a cache entry. Mark dormant entries for Xaero's native
      * GUI/minimap loader instead of forcing a disk read on every sync write.
      * Never reset a load or cleanup that Xaero already has in flight.
      */
-    public static boolean needsDeferredReload(Object region) {
-        if (region == null) return false;
+    public static ReloadAction deferredReloadAction(Object region) {
+        if (region == null) return ReloadAction.SKIP;
         byte state = getLoadState(region);
         if (state == LOAD_STATE_UNLOADED || state == LOAD_STATE_CLEARED) {
             setHasHadTerrain(region);
             setShouldCache(region, true);
         }
-        return state == LOAD_STATE_LOADED;
+        // An in-flight read may still hold the ZIP replaced by this sync.
+        if (state == LOAD_STATE_LOADING) return ReloadAction.RETRY;
+        return state == LOAD_STATE_LOADED ? ReloadAction.RELOAD : ReloadAction.SKIP;
     }
 
     /**

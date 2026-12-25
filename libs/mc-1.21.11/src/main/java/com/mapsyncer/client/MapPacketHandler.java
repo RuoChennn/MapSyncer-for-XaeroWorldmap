@@ -90,8 +90,6 @@ public class MapPacketHandler {
     /** 视距外 region 加载队列 — 限速排放，防止 Xaero MapProcessor 队列溢出 OOM */
     private static final ConcurrentLinkedQueue<PendingRegionLoad> pendingRegionLoads = new ConcurrentLinkedQueue<>();
 
-    private record PendingRegionLoad(int regionX, int regionZ, int caveLayer, String dimension, String folder) {}
-
     private static final RegionPartAssembler regionParts = new RegionPartAssembler();
 
     /** 已收到 isComplete 但仍有异步写盘未完成 */
@@ -419,10 +417,11 @@ public class MapPacketHandler {
                                         && ClientMapTargets.stillSelected(assembled.dimension, selectedFolder)
                                         && !session.reflectionFailed()) {
                                     if (XaeroMapIntegrator.isInViewDistance(coord.x(), coord.z())) {
-                                        triggerSingleRegionLoad(coord, assembled.caveLayer, true);
-                                    } else if (XaeroReflectionHelper.needsDeferredReload(
+                                        triggerSingleRegionLoad(coord, assembled.caveLayer, null);
+                                    } else if (XaeroReflectionHelper.deferredReloadAction(
                                             XaeroReflectionHelper.getLeafMapRegion(
-                                                    assembled.caveLayer, coord.x(), coord.z(), false))) {
+                                                    assembled.caveLayer, coord.x(), coord.z(), false))
+                                            != XaeroReflectionHelper.ReloadAction.SKIP) {
                                         RegionPipelineTracker.onDeferredLoadQueued(
                                                 coord.x(), coord.z(), assembled.caveLayer);
                                         pendingRegionLoads.add(new PendingRegionLoad(
@@ -713,7 +712,8 @@ public class MapPacketHandler {
     /**
      * 立即加载单个区域。
      */
-    private static void triggerSingleRegionLoad(XaeroMapDataHandler.RegionCoord coord, int caveLayer, boolean inViewDistance) {
+    private static void triggerSingleRegionLoad(XaeroMapDataHandler.RegionCoord coord, int caveLayer, Object deferredLeaf) {
+        boolean inViewDistance = deferredLeaf == null;
         RegionPipelineTracker.onReflectionLoadStart(coord.x(), coord.z(), caveLayer);
         boolean success = false;
         try {
@@ -728,13 +728,9 @@ public class MapPacketHandler {
                 return;
             }
 
-            Object mapRegion = XaeroReflectionHelper.getLeafMapRegion(
-                    caveLayer, coord.x(), coord.z(), inViewDistance);
-            // The region may have been evicted while the tick queue drained.
-            if (!inViewDistance && !XaeroReflectionHelper.needsDeferredReload(mapRegion)) {
-                success = true;
-                return;
-            }
+            Object mapRegion = inViewDistance
+                    ? XaeroReflectionHelper.getLeafMapRegion(caveLayer, coord.x(), coord.z(), true)
+                    : deferredLeaf;
             if (mapRegion == null) {
                 LOGGER.warn("无法创建 MapRegion ({}, {}) layer={}", coord.x(), coord.z(), caveLayer);
                 return;
@@ -802,33 +798,28 @@ public class MapPacketHandler {
             return;
         }
 
-        if (RegionLoadThrottle.isUnlimited(intervalTicks)) {
-            PendingRegionLoad pending;
-            while ((pending = pendingRegionLoads.poll()) != null) {
-                if (!isCurrentDimension(pending.dimension())
-                        || !ClientMapTargets.stillSelected(pending.dimension(), pending.folder())) {
-                    continue;
-                }
-                XaeroMapDataHandler.RegionCoord coord = new XaeroMapDataHandler.RegionCoord(
-                    pending.regionX(), pending.regionZ(), pending.caveLayer());
-                triggerSingleRegionLoad(coord, pending.caveLayer(), false);
-            }
+        boolean unlimited = RegionLoadThrottle.isUnlimited(intervalTicks);
+        if (unlimited) {
             RegionLoadThrottle.reset();
-            finishDeferredReloadCleanupIfDone();
+        } else if (!RegionLoadThrottle.shouldDrainOne(intervalTicks)) {
             return;
         }
 
-        if (!RegionLoadThrottle.shouldDrainOne(intervalTicks)) {
-            return;
-        }
-
-        PendingRegionLoad pending = pendingRegionLoads.poll();
-        if (pending != null && isCurrentDimension(pending.dimension())
-                && ClientMapTargets.stillSelected(pending.dimension(), pending.folder())) {
-            XaeroMapDataHandler.RegionCoord coord = new XaeroMapDataHandler.RegionCoord(
-                pending.regionX(), pending.regionZ(), pending.caveLayer());
-            triggerSingleRegionLoad(coord, pending.caveLayer(), false);
-        }
+        PendingRegionLoad.drain(pendingRegionLoads, unlimited, pending -> {
+            if (!isCurrentDimension(pending.dimension())
+                    || !ClientMapTargets.stillSelected(pending.dimension(), pending.folder())) {
+                return null;
+            }
+            return XaeroReflectionHelper.getLeafMapRegion(
+                    pending.caveLayer(), pending.regionX(), pending.regionZ(), false);
+        }, (pending, leaf) -> {
+            if (leaf == null) {
+                RegionPipelineTracker.onWriteOnlyComplete(pending.regionX(), pending.regionZ(), pending.caveLayer());
+                return;
+            }
+            var coord = new XaeroMapDataHandler.RegionCoord(pending.regionX(), pending.regionZ(), pending.caveLayer());
+            triggerSingleRegionLoad(coord, pending.caveLayer(), leaf);
+        });
         finishDeferredReloadCleanupIfDone();
     }
 
