@@ -116,7 +116,11 @@ jobs:
           if [[ "$tag" == *-* ]]; then
             flags+=(--prerelease)
           fi
-          gh release create "$tag" "${flags[@]}" "${jars[@]}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" --clobber "${jars[@]}"
+          else
+            gh release create "$tag" "${flags[@]}" "${jars[@]}"
+          fi
 
   modrinth:
     if: github.event_name == 'push' && github.ref_type == 'tag'
