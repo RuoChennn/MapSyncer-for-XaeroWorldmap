@@ -1,0 +1,93 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+language: zh-CN
+tone_instructions: "用简体中文说明问题、触发条件、实际影响和修复建议。优先反馈功能缺陷、数据丢失、兼容性和性能回归。"
+
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  high_level_summary_in_walkthrough: true
+  collapse_walkthrough: true
+  poem: false
+  sequence_diagrams: true
+
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+
+  path_filters:
+    - "!**/build/**"
+    - "!**/.gradle/**"
+    - "!gradle-*/**"
+    - "!output/**"
+    - "!cache/**"
+    - "!.reference/**"
+    - "!.decompiled/**"
+    - "!.tool/**"
+    - "!**/*.class"
+    - "!**/*.log"
+
+  path_instructions:
+    - path: "**/*.java"
+      instructions: |
+        结合 AGENTS.md、gradle/versions.toml 和目标模块的 build.gradle 确认受影响的 MC 版本、
+        加载器、JDK 和运行端。检查共享源码的所有引用者，以及专用服务端是否会加载客户端类。
+
+    - path: "libs/core/**"
+      instructions: |
+        检查纯 Java 模块是否保持独立。关注 MCA 和 NBT 的长度与坐标边界、损坏输入、
+        资源释放、压缩数据的内存占用和文件写入失败后的恢复。
+
+    - path: "libs/common/**"
+      instructions: |
+        检查异步转换、同步读取和客户端落盘之间的竞争条件，以及会话取消、缓存一致性和失败重试。
+        核对玩家可见消息在 zh_cn.json 和 en_us.json 中的翻译键及参数占位符。
+
+    - path: "**/network/**/*.java"
+      instructions: |
+        同时核对消息定义、编解码和各加载器适配器。检查分包边界、重复分包、
+        超时重试、断线重连和旧会话隔离。
+
+    - path: "**/server/**/*.java"
+      instructions: |
+        检查同步范围是否基于请求时玩家所在的 region。启用限制时，sync all 也受当前维度和范围约束。
+        核对地表与洞穴边界、完整维度 ID 和负坐标。
+
+    - path: "**/client/**/*.java"
+      instructions: |
+        检查 Xaero 地图路径、落盘失败重试和旧连接数据隔离。
+        分别核对单人、LAN 房主及访客，确认房主不会向自己同步，访客只接收房主当前选中的地图。
+
+    - path: "libs/mc-*/**"
+      instructions: |
+        核对目标 MC API 和其他版本的同名实现。修改 libs/mc-26 时检查版本矩阵中引用它的全部目标。
+
+    - path: "mc-*/**"
+      instructions: |
+        核对 Fabric、Forge 和 NeoForge 的事件、网络注册及加载器元数据。
+        检查 LAN 客户端与内置服务端共用 JVM 时的注册冲突。
+
+    - path: "**/*.gradle"
+      instructions: |
+        核对模块实际引用的共享源码、JDK、LZ4 重定位，以及单文件 JAR 的类和资源打包。
+
+    - path: "scripts/**"
+      instructions: |
+        核对 Windows 与 Linux 构建目标、构建失败处理、settings.gradle 恢复和旧产物残留。
+
+    - path: "tests/regression/**"
+      instructions: |
+        检查回归用例是否覆盖故障触发条件、边界和失败恢复。
+
+    - path: "README*.md"
+      instructions: |
+        对照源码和版本矩阵，检查中英文 README 的支持范围、命令、配置默认值和示例是否一致。
+
+    - path: ".github/workflows/**"
+      instructions: |
+        核对构建矩阵、发布触发条件、标签、产物和工作流权限。
+
+chat:
+  auto_reply: true
