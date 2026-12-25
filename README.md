@@ -16,7 +16,7 @@ MapSyncer 将服务端已探索或预生成的区块转换为地表和洞穴地�
 
 ### 构建目标
 
-下表列出 [版本矩阵](gradle/versions.toml) 中的构建目标。1.20.1 和 1.21.1 的 JAR 文件名分别使用 `1.20` 和 `1.21` 后缀。
+下表列出 [版本矩阵](gradle/versions.toml) 中的构建目标。1.20.1 和 1.21.1 的 JAR 文件名分别使用 `1.20` 和 `1.21` 后缀。26.4.1 使用对应加载器的 `26.4` 版 JAR。
 
 | MC 版本 | Java | Forge | NeoForge | Fabric |
 |---------|:----:|:-----:|:--------:|:------:|
@@ -26,7 +26,7 @@ MapSyncer 将服务端已探索或预生成的区块转换为地表和洞穴地�
 | 26.1 | 25 | — | ✅ | ✅ |
 | 26.2 | 25 | — | ✅ | ✅ |
 | 26.3 | 25 | — | ✅ | ✅ |
-| 26.4 | 25 | — | ✅ | ✅ |
+| 26.4 / 26.4.1 | 25 | — | ✅ | ✅ |
 
 ### 单人游戏和局域网
 
@@ -211,7 +211,7 @@ dimension_configs = [
 按下方构建说明生成并解压 `output/mapsyncer-packager-<版本>.zip`。在解压目录中运行，示例使用当前版本号，请按实际 JAR 文件名和缓存路径调整。
 
 ```bash
-java -jar mapsyncer-packager-1.0.5.jar -c ./server_map_cache -o map.zip -a play.example.com -w 42
+java -jar mapsyncer-packager-1.0.6.jar -c ./server_map_cache -o map.zip -a play.example.com -w 42
 ```
 
 `-c` 指定已有缓存目录，`-o` 指定输出 ZIP，两项必填。`-a` 指定服务器地址，省略时使用 `-s` 提供的名称（默认 `Server`）。用 `--help` 查看参数。
