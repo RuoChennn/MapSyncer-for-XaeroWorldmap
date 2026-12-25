@@ -741,6 +741,21 @@ public final class XaeroReflectionHelper {
     }
 
     /**
+     * A leaf can be only a cache entry. Mark dormant entries for Xaero's native
+     * GUI/minimap loader instead of forcing a disk read on every sync write.
+     * Never reset a load or cleanup that Xaero already has in flight.
+     */
+    public static boolean needsDeferredReload(Object region) {
+        if (region == null) return false;
+        byte state = getLoadState(region);
+        if (state == LOAD_STATE_UNLOADED || state == LOAD_STATE_CLEARED) {
+            setHasHadTerrain(region);
+            setShouldCache(region, true);
+        }
+        return state == LOAD_STATE_LOADED;
+    }
+
+    /**
      * 获取区域的加载状态
      *
      * @param mapRegion MapRegion 实例

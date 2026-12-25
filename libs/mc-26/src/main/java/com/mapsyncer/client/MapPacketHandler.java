@@ -64,9 +64,6 @@ public class MapPacketHandler {
     /** 服务端版本号 */
     private static volatile String serverVersion = "";
 
-    /** 最后写入的 mw 目录，用于缓存清除 */
-    private static volatile Path lastMwDir = null;
-
     /** 同步完成防抖时长（Forge 网络层可能重复递送相同数据包） */
     private static final long SYNC_COMPLETE_DEBOUNCE_MS = 500;
 
@@ -134,7 +131,6 @@ public class MapPacketHandler {
         loadedRegions.clear();
         regionParts.clear();
         pendingRegionLoads.clear();
-        lastMwDir = null;
         syncFinishRequested = false;
         syncFinishGeneration = -1;
         syncFinishOutcome = SyncOutcome.NONE;
@@ -741,9 +737,7 @@ public class MapPacketHandler {
                         : XaeroReflectionHelper.getSelectedMultiworld(assembled.dimension);
                 boolean shouldProcess = isCurrentDimension(assembled.dimension)
                         && ClientMapTargets.stillSelected(assembled.dimension, selectedFolder);
-                Set<XaeroMapDataHandler.RegionCoord> viewRegionsForLayer =
-                    XaeroMapIntegrator.getViewDistanceRegions(assembled.caveLayer);
-                boolean inViewDistance = viewRegionsForLayer.contains(coord);
+
 
                 batch.addWrite();
                 final int gen = generationAtEnqueue;
@@ -775,26 +769,25 @@ public class MapPacketHandler {
                                                     XaeroMapDataHandler.buildRelativePathForCache(assembled)));
                                 }
                             } else {
-                                lastMwDir = writeResult.mwDir();
                                 writtenRegionKeys.add(partKey(assembled));
                                 if (isCurrentDimension(assembled.dimension)) updatedRegionCoords.add(coord);
 
                                 if (shouldProcess && isCurrentDimension(assembled.dimension)
                                         && ClientMapTargets.stillSelected(assembled.dimension, selectedFolder)
                                         && !session.reflectionFailed()) {
-                                    if (inViewDistance) {
+                                    if (XaeroMapIntegrator.isInViewDistance(coord.x(), coord.z())) {
                                         triggerSingleRegionLoad(coord, assembled.caveLayer, true);
-                                    } else if (XaeroReflectionHelper.getLeafMapRegion(
-                                            assembled.caveLayer, coord.x(), coord.z(), false) != null) {
-                                        // 仅重载 Xaero 中已存在的区域（曾加载、内存有旧数据）；
-                                        // 从未加载的区域交由 Xaero 在玩家靠近时自动加载，避免全量同步时 OOM
+                                    } else if (XaeroReflectionHelper.needsDeferredReload(
+                                            XaeroReflectionHelper.getLeafMapRegion(
+                                                    assembled.caveLayer, coord.x(), coord.z(), false))) {
                                         RegionPipelineTracker.onDeferredLoadQueued(
                                                 coord.x(), coord.z(), assembled.caveLayer);
                                         pendingRegionLoads.add(new PendingRegionLoad(
                                                 coord.x(), coord.z(), assembled.caveLayer, assembled.dimension, selectedFolder));
+                                    } else {
+                                        RegionPipelineTracker.onWriteOnlyComplete(
+                                                coord.x(), coord.z(), assembled.caveLayer);
                                     }
-                                    LOGGER.debug("区域 ({}, {}) layer={} inView={} 已写入并触发加载",
-                                            coord.x(), coord.z(), assembled.caveLayer, inViewDistance);
                                 } else if (shouldProcess) {
                                     RegionPipelineTracker.onWriteOnlyComplete(
                                             assembled.regionX, assembled.regionZ, assembled.caveLayer);
@@ -989,7 +982,6 @@ public class MapPacketHandler {
         failedWrites.set(0);
         loadedRegions.clear();
         regionParts.clear();
-        lastMwDir = null;
     }
 
     /**
@@ -1037,7 +1029,6 @@ public class MapPacketHandler {
         loadedRegions.clear();
         regionParts.clear();
         pendingRegionLoads.clear();
-        lastMwDir = null;
         RegionLoadThrottle.reset();
     }
 
@@ -1102,17 +1093,17 @@ public class MapPacketHandler {
                 return;
             }
 
-            Object mapRegion = XaeroReflectionHelper.getLeafMapRegion(caveLayer, coord.x(), coord.z(), true);
+            Object mapRegion = XaeroReflectionHelper.getLeafMapRegion(
+                    caveLayer, coord.x(), coord.z(), inViewDistance);
+            // The region may have been evicted while the tick queue drained.
+            if (!inViewDistance && !XaeroReflectionHelper.needsDeferredReload(mapRegion)) {
+                success = true;
+                return;
+            }
             if (mapRegion == null) {
                 LOGGER.warn("无法创建 MapRegion ({}, {}) layer={}", coord.x(), coord.z(), caveLayer);
                 return;
             }
-
-            String regionWorldId = XaeroReflectionHelper.getWorldId(mapRegion);
-            String regionDimId = XaeroReflectionHelper.getDimId(mapRegion);
-            String regionMwId = XaeroReflectionHelper.getMwId(mapRegion);
-            LOGGER.info("Region ({}, {}) 属性: worldId={}, dimId={}, mwId={}, lastMwDir={}",
-                coord.x(), coord.z(), regionWorldId, regionDimId, regionMwId, lastMwDir);
 
             if (!XaeroReflectionHelper.prepareRegionLoad(mapRegion)) {
                 LOGGER.warn("区域 ({}, {}) layer={} 准备加载失败，跳过此区域", coord.x(), coord.z(), caveLayer);
@@ -1125,7 +1116,7 @@ public class MapPacketHandler {
             }
 
             String reason = inViewDistance ? "sync view" : "sync outside";
-            if (!XaeroReflectionHelper.requestLoad(mapRegion, reason, true)) {
+            if (!XaeroReflectionHelper.requestLoad(mapRegion, reason, inViewDistance)) {
                 LOGGER.warn("区域 ({}, {}) layer={} 请求加载失败", coord.x(), coord.z(), caveLayer);
                 return;
             }

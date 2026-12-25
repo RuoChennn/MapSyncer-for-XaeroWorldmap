@@ -70,56 +70,37 @@ public class XaeroMapIntegrator {
         return XaeroPathResolver.getWorldMapDir(gameDir);
     }
 
-    /**
-     * 计算视距范围内的区域坐标。
-     * 根据玩家的位置和视距设置，计算需要关注的区域集合。
-     * 默认使用地表层 (Integer.MAX_VALUE)。
-     *
-     * @return 视距范围内的区域坐标集合（地表层）
-     */
     public static Set<XaeroMapDataHandler.RegionCoord> getViewDistanceRegions() {
         return getViewDistanceRegions(Integer.MAX_VALUE);
     }
 
-    /**
-     * 计算视距范围内的区域坐标。
-     * 根据玩家的位置和视距设置，计算需要关注的区域集合。
-     *
-     * @param caveLayer 洞穴层编号，地表层使用 Integer.MAX_VALUE
-     * @return 视距范围内的区域坐标集合
-     */
-    public static Set<XaeroMapDataHandler.RegionCoord> getViewDistanceRegions(int caveLayer) {
+    private record ViewBounds(int minX, int maxX, int minZ, int maxZ) {}
+
+    private static ViewBounds currentView() {
         Minecraft mc = Minecraft.getInstance();
         Player player = mc.player;
-        if (player == null) {
-            return new HashSet<>();
-        }
+        if (player == null) return null;
+        int x = player.getBlockX() >> 4;
+        int z = player.getBlockZ() >> 4;
+        int distance = mc.options.renderDistance().get();
+        return new ViewBounds((x - distance) >> 5, (x + distance) >> 5,
+                (z - distance) >> 5, (z + distance) >> 5);
+    }
 
-        int playerChunkX = player.getBlockX() >> 4;
-        int playerChunkZ = player.getBlockZ() >> 4;
-        int viewDistance = mc.options.renderDistance().get();
+    public static boolean isInViewDistance(int x, int z) {
+        ViewBounds view = currentView();
+        return view != null && x >= view.minX && x <= view.maxX && z >= view.minZ && z <= view.maxZ;
+    }
 
-        int minChunkX = playerChunkX - viewDistance;
-        int maxChunkX = playerChunkX + viewDistance;
-        int minChunkZ = playerChunkZ - viewDistance;
-        int maxChunkZ = playerChunkZ + viewDistance;
-
-        int minRegionX = minChunkX >> 5;
-        int maxRegionX = maxChunkX >> 5;
-        int minRegionZ = minChunkZ >> 5;
-        int maxRegionZ = maxChunkZ >> 5;
-
+    public static Set<XaeroMapDataHandler.RegionCoord> getViewDistanceRegions(int caveLayer) {
+        ViewBounds view = currentView();
         Set<XaeroMapDataHandler.RegionCoord> viewRegions = new HashSet<>();
-        for (int rx = minRegionX; rx <= maxRegionX; rx++) {
-            for (int rz = minRegionZ; rz <= maxRegionZ; rz++) {
+        if (view == null) return viewRegions;
+        for (int rx = view.minX; rx <= view.maxX; rx++) {
+            for (int rz = view.minZ; rz <= view.maxZ; rz++) {
                 viewRegions.add(new XaeroMapDataHandler.RegionCoord(rx, rz, caveLayer));
             }
         }
-
-        LOGGER.debug("View distance regions: viewDistance={}, chunks ({},{}) to ({},{}), regions ({},{}) to ({},{}), total {} (layer={})",
-                viewDistance, minChunkX, minChunkZ, maxChunkX, maxChunkZ,
-                minRegionX, minRegionZ, maxRegionX, maxRegionZ, viewRegions.size(), caveLayer);
-
         return viewRegions;
     }
 
