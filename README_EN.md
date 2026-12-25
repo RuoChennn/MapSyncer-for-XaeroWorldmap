@@ -39,7 +39,7 @@ You can pre-generate chunks with tools such as Chunky before running the generat
 | Feature | Description |
 |---------|-------------|
 | **Incremental sync** | CRC32 + timestamp; keeps newer client exploration |
-| **Streaming load** | Write to Xaero as data arrives; reload per region |
+| **Streaming load** | Write to Xaero as data arrives. Regions within view distance refresh immediately. Loaded regions outside view distance refresh according to client settings. Xaero loads the rest on demand. |
 | **Bandwidth control** | Configurable packet size & KB/s limit; auto fragment large payloads |
 | **Resumable sync** | Client hash cache; resume after disconnect |
 | **Map reuse** | When connecting to the same server through another address, the client looks for existing maps to reuse. |
@@ -179,7 +179,9 @@ Build the packager as described below and extract `output/mapsyncer-packager-<ve
 java -jar mapsyncer-packager-1.0.5.jar -c ./server_map_cache -o map.zip -a play.example.com -w 42
 ```
 
-Both `-c` (existing cache) and `-o` (output ZIP) are required. Supply the server address with `-a` or a folder name with `-s` (default `Server`). World ID resolution uses `-w` first, then `xaeromap.txt` in the world supplied with `-d`, then a cached `mw$` directory, then 0. Use `--help` for all options.
+Both `-c` (existing cache) and `-o` (output ZIP) are required. Supply the server address with `-a` or a folder name with `-s` (default `Server`). Use `--help` for all options.
+
+An explicit `-w` sets the World ID. Otherwise, if the world supplied with `-d` contains `xaeromap.txt`, the tool reads its `id` and uses 0 if the file is unreadable or lacks a valid `id`. The tool checks cached `mw$` directories only when you omit `-d` or the file is absent. If detection fails, it uses 0.
 
 The tool packages surface and cave maps under `Multiplayer_<server>/<dimension>/mw$<worldId>/` and converts generation timestamps and hashes into `sync_timestamps.cache`.
 
