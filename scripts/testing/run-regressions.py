@@ -59,6 +59,9 @@ sources = [
     'tests/regression/ChunkStatusRegression.java',
     'tests/regression/SyncBackpressureRegression.java',
     'tests/regression/ClientMapTargetsRegression.java',
+    'libs/platform-api/src/main/java/com/mapsyncer/platform/XaeroReflectionHelper.java',
+    'libs/common/src/main/java/com/mapsyncer/client/PendingRegionLoad.java',
+    'tests/regression/XaeroReloadRegression.java',
 ]
 subprocess.run([JAVAC, '--release', '17', '-encoding', 'UTF-8', '-cp', classpath,
                 '-d', str(classes), *[str(ROOT / source) for source in sources]], check=True, cwd=ROOT)
@@ -84,3 +87,4 @@ subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
 subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
                 'com.mapsyncer.client.ClientMapTargetsRegression', str(fixtures / 'map-targets')],
                check=True, cwd=ROOT)
+subprocess.run([JAVA, '-cp', classpath, 'XaeroReloadRegression'], check=True, cwd=ROOT)
