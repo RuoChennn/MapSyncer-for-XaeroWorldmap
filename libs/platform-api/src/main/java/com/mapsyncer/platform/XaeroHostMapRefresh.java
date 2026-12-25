@@ -7,7 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** 房主本地增量失效适配器。Xaero 未安装/接口不兼容时由调用者停用，不影响访客收包链路。 */
 public final class XaeroHostMapRefresh {
-    private static final String REASON = "MapSyncer host source changed";
+    private static final String REASON = "MapSyncer map source changed";
     private static final ClassValue<ConcurrentHashMap<String, Method>> METHODS = new ClassValue<>() {
         protected ConcurrentHashMap<String, Method> computeValue(Class<?> type) { return new ConcurrentHashMap<>(); }
     };
@@ -125,11 +125,8 @@ public final class XaeroHostMapRefresh {
                 }
             }
             if (region == null && detection == null) {
-                Class<?> type = Class.forName("xaero.map.file.RegionDetection", true, processor.getClass().getClassLoader());
-                detection = type.getConstructor(String.class, String.class, String.class, int.class,
-                        int.class, File.class, int.class, boolean.class).newInstance(context.worldId(),
-                        context.dimId(), context.mwId(), x, z, file.toFile(), (int) call(processor, "getGlobalVersion"), true);
-                call(layer, "addRegionDetection", detection);
+                detection = addDetection(processor, layer, context.worldId(), context.dimId(),
+                        context.mwId(), file, x, z);
             }
             if (detection != null) call(detection, "setShouldCache", true, REASON);
 
@@ -141,14 +138,54 @@ public final class XaeroHostMapRefresh {
                 call(saveLoad, "requestLoad", region, REASON, false);
             }
             // 沿用原生的父级版本检查，缩小世界地图时也能重新显示新增区域。
-            for (int level = 1; level <= 3; level++) {
-                Object parent = call(regions, "get", context.layer(), x >> level, z >> level, level);
-                if (parent != null) {
-                    call(parent, "setShouldCache", true, REASON);
-                    call(parent, "setShouldCheckForUpdatesRecursive", true);
-                }
-            }
+            invalidateParents(regions, context.layer(), x, z);
             return new Result(true, region);
+        }
+    }
+
+    /** Index a newly written multiplayer ZIP without allocating a MapRegion or requesting disk I/O. */
+    static void registerSyncedFile(Object processor, int caveLayer, int x, int z, Path file)
+            throws ReflectiveOperationException {
+        String world = (String) call(processor, "getCurrentWorldId");
+        if (world == null) return;
+        String dim = (String) call(processor, "getCurrentDimId");
+        String mw = (String) call(processor, "getCurrentMWId");
+        Object saveLoad = call(processor, "getMapSaveLoad");
+        Path directory = (Path) call(saveLoad, "getMWSubFolder", world, dim, mw);
+        if (directory == null) return;
+        if (caveLayer != Integer.MAX_VALUE) directory = directory.resolve("caves").resolve(Integer.toString(caveLayer));
+        // The player may have switched maps while the write was in flight.
+        if (!directory.toAbsolutePath().normalize().equals(file.toAbsolutePath().normalize().getParent())) return;
+
+        Object dimension = call(call(processor, "getMapWorld"), "getCurrentDimension");
+        if (dimension == null || (boolean) call(dimension, "isUsingWorldSave")) return;
+        Object regions = call(dimension, "getLayeredMapRegions");
+        Object layer = call(regions, "getLayer", caveLayer);
+        Object detection = call(layer, "getRegionDetection", x, z);
+        if (detection == null) {
+            detection = addDetection(processor, layer, world, dim, mw, file, x, z);
+        }
+        call(detection, "setShouldCache", true, REASON);
+        invalidateParents(regions, caveLayer, x, z);
+    }
+
+    private static Object addDetection(Object processor, Object layer, String world, String dim,
+                                       String mw, Path file, int x, int z) throws ReflectiveOperationException {
+        Class<?> type = Class.forName("xaero.map.file.RegionDetection", true, processor.getClass().getClassLoader());
+        Object detection = type.getConstructor(String.class, String.class, String.class, int.class,
+                int.class, File.class, int.class, boolean.class).newInstance(world, dim, mw,
+                x, z, file.toFile(), (int) call(processor, "getGlobalVersion"), true);
+        call(layer, "addRegionDetection", detection);
+        return detection;
+    }
+
+    private static void invalidateParents(Object regions, int caveLayer, int x, int z) throws ReflectiveOperationException {
+        for (int level = 1; level <= 3; level++) {
+            Object parent = call(regions, "get", caveLayer, x >> level, z >> level, level);
+            if (parent != null) {
+                call(parent, "setShouldCache", true, REASON);
+                call(parent, "setShouldCheckForUpdatesRecursive", true);
+            }
         }
     }
 }

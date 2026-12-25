@@ -114,6 +114,9 @@ rem ------------------------------------------------------------
 set "JDK17="
 set "JDK21="
 set "JDK25="
+for %%M in (17 21 25) do (
+    if defined JAVA_HOME_%%M_X64 if exist "!JAVA_HOME_%%M_X64!\bin\java.exe" set "JDK%%M=!JAVA_HOME_%%M_X64!"
+)
 for %%R in (
     "%ProgramFiles%\Eclipse Adoptium"
     "%ProgramFiles%\Java"
@@ -294,7 +297,8 @@ call "%GRADLE_WRAPPER%" --no-daemon -x test ^
     :mc-1.21.11:neoforge:compileJava ^
     :mc-26.1:neoforge:compileJava ^
     :mc-26.2:neoforge:compileJava ^
-    :mc-26.3:neoforge:compileJava
+    :mc-26.3:neoforge:compileJava ^
+    :mc-26.4:neoforge:compileJava
 if errorlevel 1 (
     echo     [WARN] default platform prefetch had errors
 ) else (
@@ -357,7 +361,8 @@ call :apply_jdk25
 call "%GRADLE_WRAPPER%" --no-daemon -x test ^
     :mc-26.1:fabric:compileJava ^
     :mc-26.2:fabric:compileJava ^
-    :mc-26.3:fabric:compileJava
+    :mc-26.3:fabric:compileJava ^
+    :mc-26.4:fabric:compileJava
 if errorlevel 1 (
     echo     [WARN] Fabric 26.x prefetch had errors
 ) else (

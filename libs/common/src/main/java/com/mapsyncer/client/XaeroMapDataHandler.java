@@ -198,15 +198,14 @@ public final class XaeroMapDataHandler {
             LOGGER.error("Rejected unsafe Xaero multiworld: {}", selectedMultiworld);
             return null;
         }
-        Path mwDir = selectedMultiworld != null
-                ? (selectedMultiworld.isEmpty() ? dimDir : dimDir.resolve(selectedMultiworld))
-                : (integratedHost ? dimDir : findExistingMwDir(dimDir));
-        if (mwDir == null) {
-            // 没有现有目录，使用服务端 worldId 创建
-            mwDir = dimDir.resolve("mw$" + worldId);
-        } else {
-            LOGGER.debug("Using existing Xaero mw$ directory: {} (server worldId={})", mwDir, worldId);
+        String folder = selectedMultiworld;
+        if (folder == null || folder.isEmpty()) {
+            folder = integratedHost ? "" : findExistingMultiworldFolder(dimDir);
         }
+        if (folder == null) {
+            folder = "mw$" + worldId;
+        }
+        Path mwDir = folder.isEmpty() ? dimDir : dimDir.resolve(folder);
 
         Path targetDir;
         if (chunk.caveLayer == Integer.MAX_VALUE) {
@@ -365,9 +364,9 @@ public final class XaeroMapDataHandler {
      * 而不是用服务端的 worldId 创建新目录（两者不匹配会导致地图不显示）。
      *
      * @param dimDir 维度目录（null/）
-     * @return 现有的 mw$ 目录路径，如果没有找到返回 null
+     * @return 现有的 mw$ 目录名，如果没有找到返回 null
      */
-    static Path findExistingMwDir(Path dimDir) {
+    static String findExistingMultiworldFolder(Path dimDir) {
         if (dimDir == null || !dimDir.toFile().exists()) {
             return null;
         }
@@ -386,6 +385,7 @@ public final class XaeroMapDataHandler {
                                 return 0;
                             }
                         })
+                        .map(path -> path.getFileName().toString())
                         .orElse(null);
             }
         } catch (IOException e) {

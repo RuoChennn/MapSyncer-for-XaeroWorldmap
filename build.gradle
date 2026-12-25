@@ -34,6 +34,7 @@ afterEvaluate {
         dependsOn ':mc-26.1:neoforge:build'
         dependsOn ':mc-26.2:neoforge:build'
         dependsOn ':mc-26.3:neoforge:build'
+        dependsOn ':mc-26.4:neoforge:build'
         finalizedBy 'collectJars'
     }
 }

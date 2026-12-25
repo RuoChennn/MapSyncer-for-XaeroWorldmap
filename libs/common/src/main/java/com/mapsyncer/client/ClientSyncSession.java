@@ -3,6 +3,8 @@ package com.mapsyncer.client;
 import com.mapsyncer.sync.SyncOutcome;
 import com.mapsyncer.sync.SyncPhase;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 /**
  * 客户端同步会话状态机（generation + phase + 超时）。
  * 所有 handler 入口通过 {@link #isCurrent(int)} 校验 generation。
@@ -14,10 +16,11 @@ public final class ClientSyncSession {
     /** 陈旧同步超时（10 分钟） */
     public static final long STALE_TIMEOUT_MS = 10 * 60 * 1000L;
 
-    private volatile int generation = 0;
+    private final AtomicInteger generation = new AtomicInteger();
     private volatile ClientMapTargets mapTargets;
     private volatile SyncPhase phase = SyncPhase.IDLE;
     private volatile long startedAt = 0;
+    private volatile long lastResponseAt = 0;
     private volatile boolean reflectionFailed = false;
     private volatile SyncOutcome outcome = SyncOutcome.NONE;
 
@@ -39,7 +42,7 @@ public final class ClientSyncSession {
     }
 
     public int generation() {
-        return generation;
+        return generation.get();
     }
 
     public SyncPhase phase() {
@@ -69,7 +72,7 @@ public final class ClientSyncSession {
     }
 
     public boolean isCurrent(int gen) {
-        return gen == generation;
+        return gen == generation.get();
     }
 
     /** 会话是否占用同步通道（含视距外重载排空阶段；新 sync 是否可发起见 {@code MapPacketHandler.isSyncInProgress}） */
@@ -81,12 +84,12 @@ public final class ClientSyncSession {
         if (phase != SyncPhase.RECEIVING || startedAt == 0) {
             return false;
         }
-        return System.currentTimeMillis() - startedAt > STALE_TIMEOUT_MS;
+        return System.currentTimeMillis() - lastResponseAt > STALE_TIMEOUT_MS;
     }
 
     /** 断线或全量清状态时作废已入队 handler */
-    public synchronized void invalidate() {
-        generation++;
+    public void invalidate() {
+        generation.incrementAndGet();
         mapTargets = null;
         resetSession();
     }
@@ -94,8 +97,13 @@ public final class ClientSyncSession {
     public void beginReceiving() {
         phase = SyncPhase.RECEIVING;
         startedAt = System.currentTimeMillis();
+        lastResponseAt = startedAt;
         reflectionFailed = false;
         outcome = SyncOutcome.NONE;
+    }
+
+    public void noteResponse() {
+        lastResponseAt = System.currentTimeMillis();
     }
 
     public void markReflectionFailed() {

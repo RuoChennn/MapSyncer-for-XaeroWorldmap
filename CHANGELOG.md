@@ -1,5 +1,43 @@
 # MapSyncer 更新日志
 
+## v1.0.6（2026-12-25）
+
+### 多人地图同步
+
+- 首次同步后，打开 Xaero 世界地图即可查看视距外已下载的区域，无需重新进服。客户端只登记新区域的地图索引，在查看时按需加载，减少大地图同步期间的集中读盘（#40、#43）。
+- 同步写盘时，视距内的区域立即刷新，视距外已加载的区域按客户端设置刷新。若 Xaero 正在读取旧文件，客户端会稍后复查，避免地图继续显示旧内容（#43）。
+- 自动同步现在会显示等待服务端生成地图的提示和下载进度。同一游戏刻内的多次进度更新会合并显示，减少渲染线程上的重复工作（#43）。
+
+### 版本兼容
+
+- 新增 Minecraft 26.4.1 支持。26.4 和 26.4.1 共用对应加载器的 `26.4` 版 JAR，均使用 Java 25。Fabric 构建已更新至 Minecraft 26.4.1 和 Fabric API `0.170.1+26.4.1`（#41）。
+
+### 文档与构建
+
+- 更新中英文快速入门，补充同步半径、单人和局域网房主的地图更新方式，以及 MapPackager 离线打包和 World ID 选择规则（#44）。
+- 全量发布构建新增工程布局检查和同步、文件读写回归测试（#42）。
+
+## v1.0.5（2026-12-12）
+
+### 多人地图同步
+
+- 修复 Xaero 尚未加载维度地图时，末地和下界地图写入维度根目录的问题。同步会复用该维度已有的 `mw$` 地图目录（#39）。
+- 统一落盘与哈希扫描使用的缓存键，避免重连后重复发送已同步区域。原生存档视图可以正常扫描维度根目录的地表 ZIP。
+
+### MC 26.4 适配（协议 778）
+
+- 新增 Minecraft 26.4（协议 778）的 Fabric / NeoForge 胶水层 `mc-26.4`，与 26.1 / 26.2 / 26.3 共用 G4 锚点 `libs/mc-26`，Java 25
+- **26.3 元数据范围收紧** — 由 `>=26.3 <27` / `[26.3,27)` 改为 `>=26.3 <26.4` / `[26.3,26.4)`，避免协议 777 的构建被加载到 26.4
+- `libs/mc-26` 适配 26.4 移除的 API，同一份源码仍可编译 26.1–26.4：
+  - `Commands.LEVEL_GAMEMASTERS` 被移除 → 由 `new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)` 构建同等权限检查
+  - `Fluids.FLOWING_WATER` / `FLOWING_LAVA` 被移除（26.4 只剩 `Fluids.WATER` / `LAVA`）→ 改用 `instanceof WaterFluid` / `LavaFluid` 判断水与熔岩
+- **命令参数** — 26.4 的 `Commands.argument` 只接受可序列化的参数类型，直接传 Brigadier `IntegerArgumentType` 会在注册时崩溃（`Invalid argument type: integer()`）；`CacheGenerateCommand.register` 新增带 `IntegerArguments` 工厂的重载，26.4 胶水层传入 `net.minecraft.commands.arguments.IntegerArgument::integer`，旧版本行为不变
+- **区块状态键名** — 26.4 区块 NBT 中的 `Status` 改为小写 `status`，旧解析器因此把所有区块当作未生成，地图生成结果为空；`ChunkDataParser` 先读 `status`，再回退到 `Status`，新增回归测试 `tests/regression/ChunkStatusRegression.java`
+- **NeoForge 26.4** — FML loader `13.0.0` 仅作 `compileOnly`（运行时引入的 LWJGL BOM 会与 `3.4.3-mojang` 冲突）；`neoforge.mods.toml` 的版本范围写为 `[26.4.0.0-beta,)`，否则 beta 版 NeoForge 拒绝加载
+- `gradle.properties` 新增 `g4_264_*` 变量组（NeoForge `26.4.0.0-beta`、Fabric API `0.169.2+26.4`、Fabric Loader `0.20.1`、Cloth Config `26.4.162`、FML loader `13.0.0`）
+- **构建工具升级** — Loom 1.16 无法解析 26.4 的版本元数据（`NumberFormatException: "3-mojang"`），26.x 全部 Fabric 模块统一升级至 Loom `1.19-SNAPSHOT`；Loom 1.19 需要 Gradle 9.8+，Gradle Wrapper 由 `9.4.1` 升级至 `9.8.2`，其余模块（1.20.1 / 1.21.x Fabric、NeoForge）已回归编译通过；Forge 仍使用独立的 Gradle 8.9
+- 新增 `scripts/fastbuild/build-26.4.bat`、`build-fabric-26.4.bat`、`build-neoforge-26.4.bat` 与 `build-26.4.sh`
+
 ## 1.0.4beta2（2026-10-25）— 内置服房主静默更新与同步收敛
 
 ### 内置服房主可生成地图，禁止自同步

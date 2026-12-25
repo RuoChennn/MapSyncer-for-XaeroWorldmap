@@ -49,8 +49,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.material.LavaFluid;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.WaterFluid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -239,8 +240,8 @@ public class BlockPropertyResolver {
             boolean isFluid = block instanceof LiquidBlock;
             FluidState fluidState = defaultState.getFluidState();
             Fluid fluid = fluidState.getType();
-            boolean isWater = fluid == Fluids.WATER || fluid == Fluids.FLOWING_WATER;
-            boolean isLava = fluid == Fluids.LAVA || fluid == Fluids.FLOWING_LAVA;
+            boolean isWater = isWater(fluid);
+            boolean isLava = isLava(fluid);
 
             // 检查透明性：使用 Xaero 方式（AirBlock, TransparentBlock, translucent 渲染）
             boolean isTransparent = checkTransparency(block, defaultState);
@@ -323,6 +324,20 @@ public class BlockPropertyResolver {
     }
 
     /**
+     * Matches still and flowing water.
+     * 26.1 to 26.3 have separate {@code Fluids.WATER} and {@code Fluids.FLOWING_WATER} instances,
+     * 26.4 has a single {@code Fluids.WATER}; both extend {@link WaterFluid}.
+     */
+    private static boolean isWater(Fluid fluid) {
+        return fluid instanceof WaterFluid;
+    }
+
+    /** Matches still and flowing lava, see {@link #isWater(Fluid)}. */
+    private static boolean isLava(Fluid fluid) {
+        return fluid instanceof LavaFluid;
+    }
+
+    /**
      * 获取光照遮挡值（兼容新旧API）
      *
      * @param state 方块状态
@@ -334,11 +349,11 @@ public class BlockPropertyResolver {
         FluidState fluidState = state.getFluidState();
         if (!fluidState.isEmpty()) {
             // 水：每层阻挡 1 级光照（参考原版 lightBlock 值，MC 1.18+）
-            if (fluidState.getType() == Fluids.WATER || fluidState.getType() == Fluids.FLOWING_WATER) {
+            if (isWater(fluidState.getType())) {
                 return 1;
             }
             // 熔岩：阻挡全部光照（15 级）
-            if (fluidState.getType() == Fluids.LAVA || fluidState.getType() == Fluids.FLOWING_LAVA) {
+            if (isLava(fluidState.getType())) {
                 return 15;
             }
         }
