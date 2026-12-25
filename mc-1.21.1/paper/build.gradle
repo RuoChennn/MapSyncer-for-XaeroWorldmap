@@ -1,0 +1,138 @@
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '9.2.2'
+}
+
+group = mod_group_id
+version = mod_version + '-paper-' + '1.21.1'
+
+base {
+    archivesName = mod_id
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+    maven { url = 'https://maven.aliyun.com/repository/public' }
+    maven { url = 'https://maven.fabricmc.net/' }
+}
+
+// ── Paper 1.21.11 服务端 jar（Mojang 映射），用于编译 net.minecraft.* ──
+def paperVersionDir = '1.21.1'
+def paperBuild = '1.21.1-R0.1-SNAPSHOT'
+def paperServerJar = layout.buildDirectory.file("paper-server/versions/${paperVersionDir}/paper-${paperVersionDir}.jar")
+
+configurations {
+    tinyRemapper
+    devBundle
+}
+
+dependencies {
+    compileOnly files(paperServerJar)
+    compileOnly fileTree(dir: "${buildDir}/paper-server/libraries", include: '**/*.jar')
+    implementation 'org.lz4:lz4-java:1.8.0'
+    compileOnly 'org.slf4j:slf4j-api:2.0.9'
+
+    tinyRemapper 'net.fabricmc:tiny-remapper:0.15.0'
+    devBundle 'io.papermc.paper:dev-bundle:1.21.1-R0.1-SNAPSHOT@zip'
+}
+
+// 下载 paperclip 并只解包（不启动服务器），得到服务端 jar 与 libraries/
+tasks.register('fetchPaperServer') {
+    group = 'paper'
+    description = '下载 Paper 1.21.11 服务端并解包（用于编译 net.minecraft.*）'
+    outputs.file(paperServerJar)
+    doLast {
+        def target = paperServerJar.get().asFile
+        if (target.exists()) return
+        def workDir = file("${buildDir}/paper-server")
+        workDir.mkdirs()
+        def clip = new File(workDir, 'paper.jar')
+        if (!clip.exists()) {
+            new URL('https://fill-data.papermc.io/v1/objects/39bd8c00b9e18de91dcabd3cc3dcfa5328685a53b7187a2f63280c22e2d287b9/paper-1.21.1-133.jar')
+                    .withInputStream { input -> clip.withOutputStream { out -> out << input } }
+        }
+        def javaExe = org.gradle.internal.jvm.Jvm.current().javaExecutable
+        def result = providers.exec {
+            workingDir workDir
+            commandLine javaExe.absolutePath, '-Dpaperclip.patchonly=true', '-jar', clip.absolutePath
+        }.result.get()
+        if (result.exitValue != 0) throw new GradleException("paperclip 解包失败，exit=${result.exitValue}")
+        if (!target.exists()) throw new GradleException("Paper 服务端 jar 未生成: ${target}")
+    }
+}
+
+// 从 Paper dev bundle 里取出 mojang -> spigot 的 tiny 映射
+def mappingsFile = layout.buildDirectory.file('mappings/mojang-spigot-reobf.tiny')
+tasks.register('extractMappings') {
+    dependsOn 'fetchPaperServer'
+    inputs.files(configurations.devBundle)
+    outputs.file(mappingsFile)
+    doLast {
+        def out = mappingsFile.get().asFile
+        out.parentFile.mkdirs()
+        def zip = configurations.devBundle.singleFile
+        new java.util.zip.ZipFile(zip).withCloseable { zf ->
+            // 1.21.1 是 mojang+yarn-spigot-reobf.tiny（三命名空间），1.21.11 是 mojang-spigot-reobf.tiny
+            def entries = zf.entries().findAll { it.name.startsWith('data/') && it.name.endsWith('-spigot-reobf.tiny') }
+            if (entries.isEmpty()) throw new GradleException('dev bundle 缺少 *-spigot-reobf.tiny')
+            def entry = entries.first()
+            out.withOutputStream { os -> zf.getInputStream(entry).withCloseable { it.transferTo(os) } }
+        }
+    }
+}
+
+tasks.named('compileJava') { dependsOn 'fetchPaperServer' }
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('plugin.yml') { expand version: project.version }
+}
+
+shadowJar {
+    archiveClassifier = 'dev'
+    relocate 'net.jpountz', 'com.mapsyncer.net.jpountz'
+    exclude 'net/jpountz/util/linux/**'
+    exclude 'net/jpountz/util/darwin/**'
+    exclude 'net/jpountz/util/win32/**'
+    exclude 'META-INF/versions/9/module-info.class'
+    exclude 'META-INF/*.SF'
+    exclude 'META-INF/*.DSA'
+    exclude 'META-INF/*.RSA'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+// 关键：Paper 加载插件时会把 Spigot 映射转成运行时（Mojang）映射。
+// 所以这里先把编译产物从 mojang 映射 reobf 成 spigot 映射。
+tasks.register('reobfPlugin', JavaExec) {
+    dependsOn 'shadowJar', 'extractMappings'
+    group = 'paper'
+    description = '把插件 jar 从 Mojang 映射重映射为 Spigot 映射（Paper 会在加载时再转回去）'
+    classpath = configurations.tinyRemapper
+    mainClass = 'net.fabricmc.tinyremapper.Main'
+    def inJar = shadowJar.archiveFile.get().asFile
+    def outJar = layout.buildDirectory.file("libs/${mod_id}-${project.version}.jar")
+    inputs.file(mappingsFile)
+    inputs.files(shadowJar.archiveFile)
+    outputs.file(outJar)
+    doFirst {
+        def cp = [paperServerJar.get().asFile.absolutePath]
+        cp.addAll(fileTree(dir: "${buildDir}/paper-server/libraries", include: '**/*.jar').files.collect { it.absolutePath })
+        // 命名空间从映射首行读取：1.21.1 是 mojang+yarn / spigot，1.21.11 是 mojang / spigot
+        def header = mappingsFile.get().asFile.withReader { it.readLine() }
+        def ns = header.split('\t')
+        def fromNs = ns[3]
+        def toNs = ns[4]
+        args = ['--ignoreConflicts',
+                inJar.absolutePath,
+                outJar.get().asFile.absolutePath,
+                mappingsFile.get().asFile.absolutePath,
+                fromNs, toNs] + cp
+    }
+}
+
+tasks.named('build') { dependsOn 'reobfPlugin' }

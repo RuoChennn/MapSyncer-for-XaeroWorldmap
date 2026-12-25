@@ -1,0 +1,28 @@
+# MapSyncer Paper 配置
+
+# 同步半径（region 数），0 = 上游默认
+sync-radius-regions: 8
+
+# 单包最大字节数（协议上限 32767）
+max-sync-packet-size: 28000
+
+# 并发转换 region 数
+max-concurrent-regions: 4
+
+# 每秒发送上限（KB/s），0 = 不限速
+sync-speed-limit-kbps: 0
+
+# 调试日志
+debug-logging: false
+
+# 增量更新模式：disabled / tick / scheduled
+# tick      → 客户端进服会自动同步（推荐）
+# disabled  → 客户端只能手动 /mapsyncer 同步
+update-mode: tick
+
+# tick 模式下的检查间隔（tick），6000 = 5 分钟
+incremental-update-interval-ticks: 6000
+
+# Xaero 世界 ID（客户端地图目录 mw$<id> 里那个数字）
+# 专用服务器没有 world/xaeromap.txt 时留 0 即可；若客户端把瓦片写到错误目录，把 mw$ 后面的数字填这里
+world-id: 0
