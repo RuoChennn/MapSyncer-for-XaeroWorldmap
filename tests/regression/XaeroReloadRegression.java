@@ -1,5 +1,6 @@
 import com.mapsyncer.client.PendingRegionLoad;
 import com.mapsyncer.platform.XaeroReflectionHelper.ReloadAction;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import com.mapsyncer.platform.XaeroReflectionHelper;
@@ -11,6 +12,45 @@ public final class XaeroReloadRegression {
         public boolean shouldCache;
         boolean terrain;
         public void setHasHadTerrain() { terrain = true; }
+    }
+
+    public static final class SyncProcessor extends HostSilentMapRegression.Processor {
+        SyncProcessor() {
+            super(Path.of("test-root"));
+            dimension.nativeView = false;
+            mw = "mw$default";
+        }
+
+        public Object getLeafMapRegion(int layer, int x, int z, boolean create) {
+            if (create) throw new AssertionError("registration created a leaf");
+            return dimension.regions.leaf;
+        }
+    }
+
+    private static void checkFirstDownload() throws Exception {
+        SyncProcessor processor = new SyncProcessor();
+        bind("cachedMapProcessor", processor);
+        bind("getLeafMapRegionMethod", SyncProcessor.class.getMethod("getLeafMapRegion",
+                int.class, int.class, int.class, boolean.class));
+        var regions = processor.dimension.regions;
+        Path root = processor.root.resolve("maps").resolve(processor.mw);
+        for (int layer : new int[]{Integer.MAX_VALUE, -2}) {
+            Path dir = layer == Integer.MAX_VALUE ? root : root.resolve("caves/-2");
+            Path file = dir.resolve("-3_1.zip");
+            regions.layer.detection = null;
+            regions.parent.dirty = false;
+            XaeroReflectionHelper.queueAfterWrite(layer, -3, 1, root.resolveSibling("other").resolve("-3_1.zip"));
+            if (regions.layer.detection != null) throw new AssertionError("wrong map registered");
+            if (XaeroReflectionHelper.queueAfterWrite(layer, -3, 1, file))
+                throw new AssertionError("first download must not request a reload");
+            var entry = regions.layer.detection;
+            if (entry == null || !entry.dirty || !regions.parent.dirty || entry.x != -3 || entry.z != 1
+                    || !file.equals(entry.source.toPath())) throw new AssertionError("missing map index");
+            entry.dirty = false;
+            XaeroReflectionHelper.queueAfterWrite(layer, -3, 1, file);
+            if (regions.layer.detection != entry || !entry.dirty || processor.save.loads != 0)
+                throw new AssertionError("duplicate registration or eager read");
+        }
     }
 
     private static void bind(String name, Object value) throws Exception {
@@ -47,6 +87,7 @@ public final class XaeroReloadRegression {
         for (boolean unlimited : new boolean[]{false, true}) {
             checkRetry(unlimited);
         }
+        checkFirstDownload();
         System.out.println("XaeroReloadRegression passed");
     }
 

@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 
 /**
  * Xaero 反射辅助类
@@ -512,6 +513,7 @@ public final class XaeroReflectionHelper {
      * <p>在同步完成或离开服务器时调用</p>
      */
     public static void clearCache() {
+        registrationFailed = false;
         initialized = false;
         cachedSession = null;
         cachedMapProcessor = null;
@@ -738,6 +740,24 @@ public final class XaeroReflectionHelper {
             LOGGER.warn("Failed to get regionZ", e);
             return -1;
         }
+    }
+
+    private static boolean registrationFailed;
+
+    /** Called on the client thread only after a successful write to the selected map. */
+    public static boolean queueAfterWrite(int caveLayer, int x, int z, Path file) {
+        Object leaf = getLeafMapRegion(caveLayer, x, z, false);
+        if (leaf != null) return deferredReloadAction(leaf) != ReloadAction.SKIP;
+        Object processor = getMapProcessor();
+        if (processor != null && !registrationFailed) {
+            try {
+                XaeroHostMapRefresh.registerSyncedFile(processor, caveLayer, x, z, file);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                registrationFailed = true;
+                LOGGER.warn("Cannot register synced Xaero region {}. Files remain available on reconnect.", file, e);
+            }
+        }
+        return false;
     }
 
     public enum ReloadAction { SKIP, RETRY, RELOAD }

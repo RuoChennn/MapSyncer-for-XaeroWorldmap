@@ -775,10 +775,8 @@ public class MapPacketHandler {
                                         && !session.reflectionFailed()) {
                                     if (XaeroMapIntegrator.isInViewDistance(coord.x(), coord.z())) {
                                         triggerSingleRegionLoad(coord, assembled.caveLayer, null);
-                                    } else if (XaeroReflectionHelper.deferredReloadAction(
-                                            XaeroReflectionHelper.getLeafMapRegion(
-                                                    assembled.caveLayer, coord.x(), coord.z(), false))
-                                            != XaeroReflectionHelper.ReloadAction.SKIP) {
+                                    } else if (XaeroReflectionHelper.queueAfterWrite(
+                                            assembled.caveLayer, coord.x(), coord.z(), writeResult.outputFile())) {
                                         RegionPipelineTracker.onDeferredLoadQueued(
                                                 coord.x(), coord.z(), assembled.caveLayer);
                                         pendingRegionLoads.add(new PendingRegionLoad(
