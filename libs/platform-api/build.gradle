@@ -16,6 +16,10 @@ java {
 // 定义 Forge/NeoForge/Fabric 的统一抽象层
 // 不包含具体实现，仅定义接口
 
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
 repositories {
     mavenCentral()
 }

@@ -9,6 +9,9 @@ group = mod_group_id
 // 所有构建由子项目完成
 
 subprojects {
+    if (path.startsWith(':libs:') && rootProject.hasProperty('mapsyncerProfile')) {
+        layout.buildDirectory.set(rootProject.layout.buildDirectory.dir("profiles/${rootProject.mapsyncerProfile}/$name"))
+    }
     repositories {
         mavenCentral()
         maven { url = 'https://maven.fabricmc.net/' }
@@ -27,14 +30,8 @@ afterEvaluate {
     task buildAll {
         dependsOn ':libs:core:build'
         dependsOn ':libs:platform-api:build'
-        dependsOn ':mc-1.20.1:fabric:build'
-        dependsOn ':mc-1.21.1:fabric:build'
-        dependsOn ':mc-1.21.1:neoforge:build'
-        dependsOn ':mc-1.21.11:neoforge:build'
-        dependsOn ':mc-26.1:neoforge:build'
-        dependsOn ':mc-26.2:neoforge:build'
-        dependsOn ':mc-26.3:neoforge:build'
-        dependsOn ':mc-26.4:neoforge:build'
+        dependsOn subprojects.findAll { it.path.startsWith(':mc-') && it.path.count(':') == 2 }
+                .collect { it.path + ':build' }
         finalizedBy 'collectJars'
     }
 }
@@ -45,7 +42,7 @@ tasks.register('collectJars', Copy) {
     group = 'distribution'
     into layout.projectDirectory.dir('output')
     // 从每个子项目的 build/libs 目录收集 JAR（不依赖构建任务）
-    subprojects { sub ->
+    rootProject.subprojects.findAll { it.path.startsWith(':mc-') }.each { sub ->
         from(sub.layout.buildDirectory.dir('libs')) {
             include '*.jar'
             exclude '*-slim.jar', '*-sources.jar', '*-javadoc.jar'

@@ -4,6 +4,8 @@ MapSyncer 将服务端已生成区块的 MCA 数据转换为 Xaero 地图，按�
 
 用中文说明改动、验证结果和未验证的范围。先确认任务涉及的 MC 版本、加载器和运行端，再选择源码目录和测试实例。
 
+版本适配的详细步骤见 [Agent 适配指南](docs/agent-version-porting.md)。
+
 ## 文件结构
 
 以下路径相对仓库根目录。用目标模块的 `build.gradle` 确认它实际编译了哪些共享源码和资源。
@@ -25,6 +27,7 @@ MapSyncer 将服务端已生成区块的 MCA 数据转换为 Xaero 地图，按�
 │   ├── mc-1.21/                      以 1.21.1 为基准的 MC API 适配
 │   ├── mc-1.21.11/                   1.21.11 独立适配
 │   ├── mc-26/                        26.x 共享的 MC API 适配
+│   ├── loader-{fabric,neoforge}-26/    26.x 各加载器共享源码
 │   └── lz4-relocated/                重定位后的 LZ4 依赖
 ├── mc-<版本>/<加载器>/                例如 mc-1.21.1/fabric/
 │   ├── build.gradle                  目标依赖、源码引用和打包规则
@@ -32,7 +35,7 @@ MapSyncer 将服务端已生成区块的 MCA 数据转换为 Xaero 地图，按�
 │       ├── java/com/mapsyncer/       模组入口、事件注册和平台实现
 │       └── resources/                加载器元数据
 ├── scripts/
-│   ├── fastbuild/                    构建入口及隔离构建用的 settings-*.gradle
+│   ├── fastbuild/                    版本矩阵、目标创建工具和构建调度
 │   └── testing/                      回归运行器、工程布局和发行包检查
 ├── tests/regression/                 Java 和 Python 回归用例
 ├── cache/tmp/<任务名>/                本次任务的临时文件
@@ -54,7 +57,7 @@ Java 包路径相对各模块的 `src/main/java/com/mapsyncer/`，资源路径�
 
 保持 `libs/core/` 独立于游戏和加载器 API。跨版本通用逻辑优先放在 `libs/common/`，MC API 差异放在 `libs/mc-*/`，加载器差异留在对应的 `mc-<版本>/<加载器>/`。新增平台接口时检查各加载器实现，修改版本共享类时查找其他版本的同名实现。
 
-例如，26.1 至 26.4 都引用 `libs/mc-26/`，各自使用独立的 Fabric 和 NeoForge 模块。改共享源码时检查所有引用它的目标。新增目标时同步更新版本矩阵、Gradle settings、加载器元数据和两套构建脚本。
+例如，26.1 至 26.4 都引用 `libs/mc-26/`，各自使用独立的 Fabric 和 NeoForge 模块。改共享源码时检查所有引用它的目标。新增目标时更新版本矩阵和加载器元数据，检查 Gradle、cmd 和 bash 入口是否能识别该目标。
 
 需要核对 Xaero 或 MC API 时，按目标实例的版本选取 JAR。可在仓库的 `.reference/tools/` 下查找 `cfr-*.jar`，反编译结果放在 `cache/tmp/<任务名>/`。
 
@@ -78,12 +81,12 @@ Java 包路径相对各模块的 `src/main/java/com/mapsyncer/`，资源路径�
 
 | 用途 | Windows | Linux / WSL |
 | --- | --- | --- |
-| 单目标示例 | `cmd /c scripts\fastbuild\build-target.bat fabric-1.21.1` | 当前 bash 全量脚本包含此目标 |
+| 单目标示例 | `cmd /c scripts\fastbuild\build-target.bat fabric-1.21.1` | `bash scripts/fastbuild/build-target.sh fabric-1.21.1` |
 | 26.4 双加载器 | `cmd /c scripts\fastbuild\build-target.bat fabric-26.4` 和 `cmd /c scripts\fastbuild\build-target.bat neoforge-26.4` | `bash scripts/fastbuild/build-26.4.sh` |
 | 全量构建 | `cmd /c scripts\fastbuild\build-target.bat all` | `bash scripts/fastbuild/build-all.sh` |
 | 回归测试 | `cmd /c scripts\fastbuild\build-target.bat regression` | `bash scripts/fastbuild/build-regression.sh` |
 
-- 部分脚本临时替换根目录 `settings.gradle`。同一工作区串行运行构建，异常中断后核对原文件是否恢复。`build-all.sh` 会清理 `output/`，部分阶段失败后仍会继续。`build-all.bat` 遇错即停，目录中可能留有旧包。结束后逐项核对本次产物。
+- fastbuild 按工具链分组，通过 Gradle 项目属性选择本次目标。同一工作区串行运行构建。两套入口均遇错即停，并保留 `output/` 中旧包。结束后按本次日志逐项核对产物。
 - 常规构建会跳过测试。运行回归前先构建 Fabric 1.21.1，确认当前版本的 `output/mapsyncer-<模组版本>-fabric-1.21.jar` 已生成。
 - 用 Python 3.11+ 执行检查。改版本或模块布局后运行 `python scripts/testing/verify-project-layout.py`。全量构建后运行 `python scripts/testing/verify-release-jars.py`，仅核验 26.4 两个加载器的产物时加 `--minecraft 26.4`。
 

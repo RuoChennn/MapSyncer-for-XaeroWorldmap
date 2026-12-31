@@ -1,5 +1,6 @@
 package com.mapsyncer.util;
 
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 
@@ -13,5 +14,9 @@ public final class DimensionApiHelper {
 
     public static String getDimId(ResourceKey<Level> key) {
         return key.location().toString();
+    }
+
+    public static String parseId(String id) {
+        return new ResourceLocation(id).toString();
     }
 }

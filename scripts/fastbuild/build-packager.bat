@@ -7,7 +7,7 @@ echo   Building: MapPackager Tool
 echo ============================================
 echo.
 
-call gradlew.bat :libs:core:mapPackagerDist
+call gradlew.bat -PmapsyncerTargets=libs -PmapsyncerTargets=libs :libs:core:mapPackagerDist
 set RESULT=%errorlevel%
 
 if %RESULT% neq 0 (

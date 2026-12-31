@@ -115,6 +115,7 @@ Fabric uses `config/mapsyncer-client.properties`. Mod Menu and Cloth Config prov
 | `enableDebugLogging` | false | — | Generation debug logs |
 | `maxConcurrentRegions` | **0 (auto)** | 0–16 | Concurrent conversions; 0 = `max(1, min(16, logical CPUs − 2))` |
 | `maxSyncPacketSize` | 262144 (256 KiB) | 64 KiB–1 MiB | Max sync packet bytes |
+| `serverName` | Empty | Text | Use one unique name for addresses of the same server. Only missing region ZIPs are copied from matching endpoints. Leave empty to disable reuse. |
 | `syncSpeedLimitKBps` | 1024 (1MiB/s) | 0–10240 | Rate limit (0 = unlimited) |
 | `syncRadiusRegions` | 0 | ≥ 0 | Square radius centered on the player's region at request time |
 
@@ -192,6 +193,8 @@ The tool packages surface and cave maps under `Multiplayer_<server>/<dimension>/
 - The Overworld, Nether and End use `null`, `DIM-1` and `DIM1`. Custom dimension IDs are encoded, so `example:sky/island` becomes `example$sky%island`.
 
 ## Build
+
+Python 3.11+ is required. Both platforms accept a target, loader or version. For example, `bash scripts/fastbuild/build-target.sh 26.4` builds both loaders. Builds preserve earlier artifacts and stop on failure. See the [porting guide (Chinese)](docs/agent-version-porting.md).
 
 On Windows, run `cmd /c scripts\fastbuild\build-target.bat fabric-1.21.1`. Use target `all` for the full release matrix or `packager` for the offline packager.
 

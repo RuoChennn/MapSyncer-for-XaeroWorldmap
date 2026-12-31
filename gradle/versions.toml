@@ -8,6 +8,13 @@ covers = "all MC versions"
 [g1]
 path = "libs/mc-1.20"
 anchor = "1.20.1"
+minecraft = "1.20.1"
+fabric_loader = "0.15.11"
+fabric_api = "0.92.2+1.20.1"
+cloth = "11.0.99"
+forge = "47.3.0"
+fabric_profile = "loom-legacy"
+forge_profile = "forge17"
 includes = ["1.20.1"]
 excludes = ["1.21+"]
 jdk = 17
@@ -15,11 +22,20 @@ jar_suffix = "1.20"
 minecraft_range_fabric = ">=1.20 <1.20.2"
 minecraft_range_forge = "[1.20,1.20.2)"
 glue = ["mc-1.20.1/fabric", "mc-1.20.1/forge"]
-build_notes = "Forge uses scripts/fastbuild/settings-forge.gradle + Gradle 8.9"
 
 [g2]
 path = "libs/mc-1.21"
 anchor = "1.21.1"
+minecraft = "1.21.1"
+fabric_loader = "0.19.2"
+fabric_api = "0.116.12+1.21.1"
+cloth = "15.0.127"
+forge = "52.0.0"
+neo = "21.1.77"
+fabric_profile = "loom-legacy"
+forge_profile = "forge21"
+minecraft_range_fabric = [">=1.21 <1.21.2",">=1.21.4 <1.21.11"]
+minecraft_range_forge = "[1.21,1.21.2),[1.21.4,1.21.11)"
 jar_suffix = "1.21"
 includes = [
   "1.21", "1.21.1",
@@ -28,11 +44,18 @@ includes = [
 excludes = ["1.21.2", "1.21.3", "1.21.11", "26.x"]
 jdk = 21
 glue = ["mc-1.21.1/fabric", "mc-1.21.1/forge", "mc-1.21.1/neoforge"]
-build_notes = "Forge via settings-forge.gradle"
 
 [g3]
 path = "libs/mc-1.21.11"
 anchor = "1.21.11"
+minecraft = "1.21.11"
+fabric_loader = "0.18.1"
+fabric_api = "0.141.4+1.21.11"
+cloth = "15.0.127"
+forge = "61.0.0"
+neo = "21.11.42"
+fabric_profile = "loom-12111"
+forge_profile = "forge21"
 includes = ["1.21.11"]
 excludes = ["1.21.10 and earlier", "26.x"]
 jdk = 21
@@ -41,11 +64,20 @@ minecraft_range_fabric = ">=1.21.11 <1.21.12"
 minecraft_range_forge = "[1.21.11,1.21.12)"
 api_break = "ResourceLocation -> Identifier"
 glue = ["mc-1.21.11/fabric", "mc-1.21.11/forge", "mc-1.21.11/neoforge"]
-build_notes = "Fabric uses settings-12111.gradle; Forge uses settings-forge.gradle"
 
 [g4]
 path = "libs/mc-26"
 anchor = "26.1"
+minecraft = "26.1.2"
+fabric_loader = "0.19.2"
+fabric_api = "0.149.1+26.1.2"
+cloth = "26.1.154"
+neo = "26.1.0.19-beta"
+neo_range = "[26.1,)"
+fml = "11.0.5"
+fml_compile_only = false
+fabric_profile = "loom-26"
+loader_group = "26"
 includes = ["26.1", "26.1.1", "26.1.2"]
 excludes = ["1.x", "26.2+"]
 jdk = 25
@@ -55,11 +87,20 @@ minecraft_range_forge = "[26.1,26.2)"
 protocol = "775"
 api_break = "deobfuscated; Loom no-remap; displayClientMessage split"
 glue = ["mc-26.1/fabric", "mc-26.1/neoforge"]
-build_notes = "No Forge for 26.x; use settings-26.gradle for isolated Loom build"
 
 [g4_262]
 path = "libs/mc-26"
 anchor = "26.2"
+minecraft = "26.2"
+fabric_loader = "0.19.2"
+fabric_api = "0.154.0+26.2"
+cloth = "26.2.155"
+neo = "26.2.0.7-beta"
+neo_range = "[26.2,)"
+fml = "11.0.14"
+fml_compile_only = false
+fabric_profile = "loom-26"
+loader_group = "26"
 includes = ["26.2"]
 excludes = ["1.x", "26.1.x", "26.3+"]
 jdk = 25
@@ -68,11 +109,20 @@ minecraft_range_fabric = ">=26.2 <26.3"
 minecraft_range_forge = "[26.2,26.3)"
 protocol = "776"
 glue = ["mc-26.2/fabric", "mc-26.2/neoforge"]
-build_notes = "Same G4 source as 26.1; separate glue for protocol 776"
 
 [g4_263]
 path = "libs/mc-26"
 anchor = "26.3"
+minecraft = "26.3"
+fabric_loader = "0.19.2"
+fabric_api = "0.161.0+26.3"
+cloth = "26.3.158"
+neo = "26.3.0.90"
+neo_range = "[26.3,)"
+fml = "12.0.0"
+fml_compile_only = false
+fabric_profile = "loom-26"
+loader_group = "26"
 includes = ["26.3"]
 excludes = ["1.x", "26.1.x", "26.2", "26.4+"]
 jdk = 25
@@ -81,11 +131,20 @@ minecraft_range_fabric = ">=26.3 <26.4"
 minecraft_range_forge = "[26.3,26.4)"
 protocol = "777"
 glue = ["mc-26.3/fabric", "mc-26.3/neoforge"]
-build_notes = "Same G4 source as 26.1/26.2; protocol 777; NeoForge 26.3.0.90; Fabric Loader 0.19.5"
 
 [g4_264]
 path = "libs/mc-26"
 anchor = "26.4"
+minecraft = "26.4.1"
+fabric_loader = "0.20.1"
+fabric_api = "0.170.1+26.4.1"
+cloth = "26.4.162"
+neo = "26.4.0.0-beta"
+neo_range = "[26.4.0.0-beta,)"
+fml = "13.0.0"
+fml_compile_only = true
+fabric_profile = "loom-26"
+loader_group = "26"
 includes = ["26.4", "26.4.1"]
 excludes = ["1.x", "26.1.x", "26.2", "26.3", "26.5+"]
 jdk = 25
@@ -94,4 +153,3 @@ minecraft_range_fabric = ">=26.4 <26.5"
 minecraft_range_forge = "[26.4,26.5)"
 protocol = "778"
 glue = ["mc-26.4/fabric", "mc-26.4/neoforge"]
-build_notes = "Same G4 source as 26.1-26.3; protocol 778; NeoForge 26.4.0.0-beta; Fabric Loader 0.20.1"

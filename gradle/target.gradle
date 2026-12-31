@@ -1,0 +1,20 @@
+// Source-only modules compile against the target's own Minecraft classpath.
+java.toolchain.languageVersion = JavaLanguageVersion.of(mcTarget.jdk as int)
+mcTarget.shared.each { path ->
+    sourceSets.main.java.srcDir rootProject.file("$path/src/main/java")
+    sourceSets.main.resources.srcDir rootProject.file("$path/src/main/resources")
+}
+
+if (project.name == 'fabric') {
+    processResources {
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        def values = [version: project.version, loader_version: mcTarget.fabric_loader, java_version: mcTarget.jdk]
+        def ranges = groovy.json.JsonOutput.toJson(mcTarget.minecraft_range_fabric)
+        inputs.properties(values)
+        inputs.property 'minecraft_range_fabric', ranges
+        filesMatching('fabric.mod.json') {
+            filter { line -> line.replace('"${minecraft_range_fabric}"', ranges) }
+            expand values
+        }
+    }
+}

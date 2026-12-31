@@ -329,6 +329,7 @@ public class ModConfig {
         private volatile int maxConcurrentRegions = ConcurrentRegionsConfig.AUTO;
         private volatile int maxSyncPacketSize = 262144;
         private volatile int syncSpeedLimitKBps = 1024;
+        private volatile String serverName = "";
         private volatile int syncRadiusRegions = 0;
 
         // ========== 增量更新设置 ==========
@@ -429,6 +430,7 @@ public class ModConfig {
             enableDebugLogging = loadedEnableDebugLogging;
             maxConcurrentRegions = loadedMaxConcurrentRegions;
             maxSyncPacketSize = loadedMaxSyncPacketSize;
+            serverName = PropertiesHelper.get(props, "serverName", "server_name", "");
             syncRadiusRegions = loadedSyncRadiusRegions;
             syncSpeedLimitKBps = loadedSyncSpeedLimitKBps;
             incrementalUpdateMode = loadedIncrementalUpdateMode;
@@ -513,6 +515,7 @@ public class ModConfig {
                 sb.append("# Default: 1024 (1MiB/s), Range: 0 - 10240\n");
                 sb.append("syncSpeedLimitKBps=" + syncSpeedLimitKBps + "\n");
                 sb.append("# Player-centered region radius (square), current dimension only; 0 = unlimited\n");
+                sb.append("serverName=" + serverName + "\n");
                 sb.append("syncRadiusRegions=" + syncRadiusRegions + "\n");
                 sb.append("\n");
 
@@ -579,6 +582,7 @@ public class ModConfig {
             return maxSyncPacketSize;
         }
 
+        public String getServerName() { return serverName; }
         public int getSyncRadiusRegions() { return syncRadiusRegions; }
 
         public void setSyncRadiusRegions(int value) { syncRadiusRegions = Math.max(0, value); }

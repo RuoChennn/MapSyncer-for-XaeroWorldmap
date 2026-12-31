@@ -153,6 +153,8 @@ public class NeoForgePlatform implements Platform {
     // ===== 配置系统 =====
 
     @Override
+    public String getServerName() { return ModConfig.SERVER.serverName.get(); }
+    @Override
     public int getSyncRadiusRegions() { return ModConfig.SERVER.syncRadiusRegions.get(); }
 
     @Override

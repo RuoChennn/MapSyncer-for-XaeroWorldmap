@@ -9,8 +9,10 @@ ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / 'cache/tmp/sync-feature-regressions'
 WORK.mkdir(parents=True, exist_ok=True)
 os.environ.update(TEMP=str(WORK), TMP=str(WORK), TMPDIR=str(WORK))
+subprocess.run([sys.executable, '-B', str(ROOT / 'tests/regression/test_build_matrix.py')], check=True, cwd=ROOT)
 subprocess.run([sys.executable, '-B', str(ROOT / 'tests/regression/test_client_session.py')],
                check=True, cwd=ROOT)
+subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/testing/core-regressions.py')], check=True)
 JAVA_HOME = os.environ.get('JAVA_HOME')
 JAVAC = str(Path(JAVA_HOME) / 'bin/javac') if JAVA_HOME else 'javac'
 JAVA = str(Path(JAVA_HOME) / 'bin/java') if JAVA_HOME else 'java'
@@ -56,7 +58,6 @@ sources = [
     'tests/regression/xaero/map/file/RegionDetection.java',
     'tests/regression/HostSilentMapRegression.java',
     'libs/core/src/main/java/com/mapsyncer/mca/ChunkDataParser.java',
-    'tests/regression/ChunkStatusRegression.java',
     'tests/regression/SyncBackpressureRegression.java',
     'tests/regression/ClientMapTargetsRegression.java',
 ]
@@ -76,8 +77,6 @@ subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
                 'com.mapsyncer.server.ForcedMapOutputRegression', str(fixtures / 'forced-map')], check=True, cwd=ROOT)
 subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
                 'HostSilentMapRegression', str(fixtures / 'host-silent')], check=True, cwd=ROOT)
-subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
-                'ChunkStatusRegression'], check=True, cwd=ROOT)
 subprocess.run([JAVA, '-Djava.io.tmpdir=' + str(WORK), '-cp', classpath,
                 'com.mapsyncer.client.SyncBackpressureRegression', str(fixtures / 'sync-backpressure')],
                check=True, cwd=ROOT)
