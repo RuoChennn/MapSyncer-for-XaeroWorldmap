@@ -68,6 +68,8 @@ glue = ["mc-1.21.11/fabric", "mc-1.21.11/forge", "mc-1.21.11/neoforge"]
 [g4]
 path = "libs/mc-26"
 anchor = "26.1"
+integer_argument = "brigadier"
+neo_config_type = "SERVER"
 minecraft = "26.1.2"
 fabric_loader = "0.19.2"
 fabric_api = "0.149.1+26.1.2"
@@ -91,6 +93,8 @@ glue = ["mc-26.1/fabric", "mc-26.1/neoforge"]
 [g4_262]
 path = "libs/mc-26"
 anchor = "26.2"
+integer_argument = "brigadier"
+neo_config_type = "SERVER"
 minecraft = "26.2"
 fabric_loader = "0.19.2"
 fabric_api = "0.154.0+26.2"
@@ -113,6 +117,8 @@ glue = ["mc-26.2/fabric", "mc-26.2/neoforge"]
 [g4_263]
 path = "libs/mc-26"
 anchor = "26.3"
+integer_argument = "brigadier"
+neo_config_type = "SYNCED"
 minecraft = "26.3"
 fabric_loader = "0.19.2"
 fabric_api = "0.161.0+26.3"
@@ -135,6 +141,8 @@ glue = ["mc-26.3/fabric", "mc-26.3/neoforge"]
 [g4_264]
 path = "libs/mc-26"
 anchor = "26.4"
+integer_argument = "minecraft"
+neo_config_type = "SYNCED"
 minecraft = "26.4.1"
 fabric_loader = "0.20.1"
 fabric_api = "0.170.1+26.4.1"

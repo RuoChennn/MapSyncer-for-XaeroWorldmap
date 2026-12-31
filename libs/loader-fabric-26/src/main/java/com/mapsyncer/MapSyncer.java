@@ -7,7 +7,6 @@ import com.mapsyncer.platform.Platform;
 import com.mapsyncer.platform.PlatformManager;
 import com.mapsyncer.platform.UpdateMode;
 import com.mapsyncer.platform.impl.FabricPlatform;
-import com.mapsyncer.server.CacheGenerateCommand;
 import com.mapsyncer.server.ConversionOrchestrator;
 import com.mapsyncer.server.DimensionRegistry;
 import com.mapsyncer.server.IncrementalUpdateHandler;
@@ -74,7 +73,7 @@ public class MapSyncer implements ModInitializer {
 
         // 注册服务端命令（/mapsyncerserver，避免与客户端 /mapsyncer 树根冲突）
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-            CacheGenerateCommand.register(dispatcher, "mapsyncerserver");
+            LoaderVersion.register(dispatcher, "mapsyncerserver");
         });
 
         // 注册服务端网络接收器（同时注册 PayloadTypeRegistry 类型）

@@ -10,8 +10,9 @@
 | 转换调度、同步、收包、客户端命令 | `libs/common`，包括 ConversionOrchestrator、MapPacketHandler、MapSyncerCommandLogic | Java 17 兼容，全部目标编译和回归 |
 | 消息字段或平台能力 | `libs/platform-api`、common 编解码、各加载器实现 | 旧包缺字段、新旧两端、LAN 共用 JVM |
 | MC 符号变化 | 对应 `libs/mc-*` 的适配类 | 该源码目录的全部消费者 |
-| 同加载器事件或网络变化 | `libs/loader-fabric-26` 或 `libs/loader-neoforge-26` | 该加载器全部 26.x |
-| 特定加载器版本差异 | `mc-<anchor>/<loader>` 的入口、配置、平台实现、元数据 | 精确目标和相邻兼容版本 |
+| 26.x 加载器入口、配置、平台、事件及网络 | `libs/loader-fabric-26` 或 `libs/loader-neoforge-26` | 该加载器全部 26.x |
+| 26.x 编译期符号变化 | 矩阵、[适配模板](../gradle/LoaderVersion.java.template) 与 [生成任务](../gradle/target.gradle) | 涉及的每个 API 组合 |
+| 独立发行目标 | `mc-<anchor>/<loader>` 的构建脚本与元数据，1.x 还有加载器源码 | 精确目标和相邻兼容版本 |
 
 先对照目标 JAR 或源码验证签名。反编译工具可在 `.tool/` 或 `.reference/tools/` 找到。输出放在 `cache/tmp/<任务名>/`。不要按版本号猜测注册方式。例子包括 26.3 的 NeoForge 配置类型从 SERVER 变为 SYNCED，26.4 的命令参数使用 Minecraft IntegerArgument。两处都要检查注册和消费端。
 
@@ -30,6 +31,16 @@
 
 安装 Python 3.11+ 和 JDK 17、21、25。Windows 可通过 `JAVA_HOME_17_X64`、`JAVA_HOME_21_X64`、`JAVA_HOME_25_X64` 指定路径。Forge 需要仓库下的 `gradle-8.9/bin/gradle[.bat]`。脚本通过 `-PmapsyncerTargets` 选择项目，按 profile 隔离 Gradle 项目缓存和共享库输出。根 settings 的默认项目列表只用于兼容的 IDE 导入。构建时不替换根文件。
 
+### 26.x 编译期差异
+
+| 基准 | integer_argument | neo_config_type |
+| --- | --- | --- |
+| 26.1、26.2 | brigadier | SERVER |
+| 26.3 | brigadier | SYNCED |
+| 26.4 | minecraft | SYNCED |
+
+核对真实依赖后填写两个字段。Fabric 不引入 FML 类。NeoForge 配置注册与事件判断共用同一常量。每次构建时，Gradle 在目标的 `build/generated/sources/loaderVersion/com/mapsyncer/LoaderVersion.java` 生成版本常量、命令注册调用和适用的配置类型。修改矩阵或模板即可，生成文件无需提交。新增符号组合时同步更新 matrix.py 的合法值、模板参数、[矩阵测试](../tests/regression/test_build_matrix.py) 和 [发行检查](../scripts/testing/verify-release-jars.py)。
+
 ## 3. 新增兼容版本
 
 1. 仅补丁版本变化且原有发行包可用时，核对兼容范围和真实运行结果，按需更新原行的 `minecraft`、依赖与 `includes`。先判断是否确实需要新 JAR。
@@ -41,7 +52,7 @@ python scripts/fastbuild/scaffold.py 26.99 --from 26.4
 python scripts/fastbuild/scaffold.py 26.99 --from 26.4 --write
 ```
 
-第一条只列计划。第二条只创建不存在的目标，复制指定基准的 build.gradle 和 src/main，更新平台版本文本。工具拒绝覆盖、跨 JDK、跨 profile 或跨共享源码组。它不检查游戏 API。逐项核对 MapSyncer、ModConfig、Platform、配置事件、注册命令、加载器元数据和 pack.mcmeta。不要复制 build、run、缓存或测试存档。
+第一条只列计划。第二条只创建不存在的目标，复制指定基准的 build.gradle 和 src/main/resources。平台版本来自新行的 anchor。工具拒绝覆盖、跨 JDK、跨 profile 或跨共享源码组。它不检查游戏 API。逐项核对共享的 MapSyncer、ModConfig、Platform、配置事件、注册命令、加载器元数据和 pack.mcmeta。不要复制 Java 目录、build、run、缓存或测试存档。
 
 4. 不能复用已有兼容组时，手动建立最小差异源码与目标目录，更新矩阵。保持两套 fastbuild 入口可用。通常无需手工维护单目标脚本或 CI 列表。安装与使用变化同步维护两份 README，变更记录写入 CHANGELOG。
 

@@ -28,9 +28,9 @@ import java.util.Set;
 import java.util.HashSet;
 
 /**
- * NeoForge 26.1.x 平台实现
+ * NeoForge 26.x 平台实现
  *
- * 支持 Minecraft 26.1, 26.1.1, 26.1.2 等版本。
+ * 支持 Minecraft 26.x。
  */
 public class NeoForge26Platform implements Platform {
 
@@ -51,7 +51,7 @@ public class NeoForge26Platform implements Platform {
 
     @Override
     public String getMinecraftVersion() {
-        return "26.1";
+        return com.mapsyncer.LoaderVersion.MINECRAFT;
     }
 
     @Override
@@ -61,7 +61,7 @@ public class NeoForge26Platform implements Platform {
 
     @Override
     public String getPlatformName() {
-        return "NeoForge 26.1";
+        return "NeoForge " + com.mapsyncer.LoaderVersion.MINECRAFT;
     }
 
     @Override

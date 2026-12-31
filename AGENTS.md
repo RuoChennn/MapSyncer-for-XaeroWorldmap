@@ -32,7 +32,7 @@ MapSyncer 将服务端已生成区块的 MCA 数据转换为 Xaero 地图，按�
 ├── mc-<版本>/<加载器>/                例如 mc-1.21.1/fabric/
 │   ├── build.gradle                  目标依赖、源码引用和打包规则
 │   └── src/main/
-│       ├── java/com/mapsyncer/       模组入口、事件注册和平台实现
+│       ├── java/com/mapsyncer/       1.x 加载器源码，26.x 入口见 libs/loader-*-26
 │       └── resources/                加载器元数据
 ├── scripts/
 │   ├── fastbuild/                    版本矩阵、目标创建工具和构建调度
@@ -43,6 +43,8 @@ MapSyncer 将服务端已生成区块的 MCA 数据转换为 Xaero 地图，按�
 ```
 
 ### 按任务定位文件
+
+26.x 的入口、配置、网络和平台实现位于 `libs/loader-<加载器>-26`。版本标识、命令参数及 NeoForge 配置类型由版本矩阵与 `gradle/LoaderVersion.java.template` 决定。
 
 Java 包路径相对各模块的 `src/main/java/com/mapsyncer/`，资源路径相对 `src/main/resources/`。
 

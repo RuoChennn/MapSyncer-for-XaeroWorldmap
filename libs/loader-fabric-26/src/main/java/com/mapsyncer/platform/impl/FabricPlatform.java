@@ -30,8 +30,8 @@ import java.util.Set;
 /**
  * Fabric 26.x 平台实现
  *
- * 实现 Platform 接口，适配 Fabric 26.4 的 API。
- * 支持 Minecraft 26.4（协议 778）。
+ * 实现 Platform 接口，适配 Fabric 26.x 的 API。
+ * 支持 Minecraft 26.x。
  */
 public class FabricPlatform implements Platform {
 
@@ -59,7 +59,7 @@ public class FabricPlatform implements Platform {
 
     @Override
     public String getMinecraftVersion() {
-        return "26.4";
+        return com.mapsyncer.LoaderVersion.MINECRAFT;
     }
 
     @Override

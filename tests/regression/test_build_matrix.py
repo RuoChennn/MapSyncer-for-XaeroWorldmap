@@ -44,12 +44,24 @@ class BuildMatrix(unittest.TestCase):
             self.assertFalse((root / 'mc-26.99').exists())
             create(files)
             self.assertEqual(2, len(list((root / 'mc-26.99').glob('*/build.gradle'))))
-            for file in (root / 'mc-26.99').rglob('*Platform.java'):
-                self.assertIn('return "26.99";', file.read_text(encoding='utf8'))
+            self.assertFalse(list((root / 'mc-26.99').rglob('*.java')))
+            for path in ('fabric/src/main/resources/fabric.mod.json',
+                         'neoforge/src/main/resources/META-INF/neoforge.mods.toml'):
+                self.assertTrue((root / 'mc-26.99' / path).is_file())
             with self.assertRaises(FileExistsError):
                 plan(anchor, '26.4', root)
             with self.assertRaises(ValueError):
                 plan(anchor, '1.21.1', root)
+
+    def test_26_api_changes(self):
+        for anchor, config, integer in (
+                ('26.1', 'SERVER', 'brigadier'), ('26.2', 'SERVER', 'brigadier'),
+                ('26.3', 'SYNCED', 'brigadier'), ('26.4', 'SYNCED', 'minecraft')):
+            for key in select(anchor):
+                row = TARGETS[key]
+                self.assertEqual(integer, row['integer_argument'])
+                if row['loader'] == 'neoforge':
+                    self.assertEqual(config, row['neo_config_type'])
 
 
 if __name__ == '__main__':

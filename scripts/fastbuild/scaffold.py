@@ -22,19 +22,13 @@ def plan(anchor, donor, root=ROOT):
         dest = root / row['project']
         if dest.exists() or dest.is_symlink() or dest.parent.is_symlink() or dest.parent.resolve().parent != root.resolve():
             raise FileExistsError(f'Refusing to replace or redirect {dest}')
-        for file in [base / 'build.gradle', *sorted((base / 'src/main').rglob('*'))]:
+        # Loader code comes from the matrix. Never inherit a donor's local Java overrides.
+        for file in [base / 'build.gradle', *sorted((base / 'src/main/resources').rglob('*'))]:
             if file.is_symlink():
                 raise ValueError(f'Unexpected link: {file}')
             if file.is_dir():
                 continue
-            data = file.read_bytes()
-            if file.suffix == '.java':
-                text = data.decode('utf-8')
-                if file.name.endswith('Platform.java'):
-                    text = text.replace(donor, anchor)
-                    text = re.sub(r'（协议 \d+）', '', text)
-                data = text.encode('utf-8')
-            result[dest / file.relative_to(base)] = data
+            result[dest / file.relative_to(base)] = file.read_bytes()
     return result
 
 

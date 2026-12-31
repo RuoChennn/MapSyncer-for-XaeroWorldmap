@@ -23,6 +23,11 @@ for group, row in ROWS.items():
         shared = [ROWS['common']['path'], row['path']]
         if row.get('loader_group'):
             shared.append(f"libs/loader-{loader}-{row['loader_group']}")
+        if row.get('loader_group') == '26':
+            if row.get('integer_argument') not in ('brigadier', 'minecraft'):
+                raise ValueError(f'{key}: choose integer_argument = brigadier or minecraft')
+            if loader == 'neoforge' and row.get('neo_config_type') not in ('SERVER', 'SYNCED'):
+                raise ValueError(f'{key}: choose neo_config_type = SERVER or SYNCED')
         TARGETS[key] = dict(row, project=project, loader=loader, profile=profile,
                             shared=shared, group=group, target=key)
 

@@ -58,6 +58,19 @@ for loader, versions in targets.items():
                 raise RuntimeError(f'{path.name}: missing Fabric client entry')
             if 'com/mapsyncer/MapSyncer.class' not in names:
                 raise RuntimeError(f'{path.name}: missing mod entry')
+            if row.get('loader_group') == '26':
+                adapter = jar.read('com/mapsyncer/LoaderVersion.class')
+                anchor = row['anchor'].encode('ascii')
+                if b'\x01' + len(anchor).to_bytes(2, 'big') + anchor not in adapter:
+                    raise RuntimeError(f'{path.name}: wrong compiled MC anchor')
+                if (b'net/minecraft/commands/arguments/IntegerArgument' in adapter) != (row['integer_argument'] == 'minecraft'):
+                    raise RuntimeError(f'{path.name}: wrong integer argument factory')
+                if loader == 'neoforge':
+                    config = row['neo_config_type'].encode('ascii')
+                    if b'\x01' + len(config).to_bytes(2, 'big') + config not in adapter:
+                        raise RuntimeError(f'{path.name}: wrong NeoForge config type')
+                elif b'net/neoforged/' in adapter:
+                    raise RuntimeError(f'{path.name}: NeoForge reference in Fabric adapter')
             raw = jar.read(metadata).decode('utf-8')
             if loader == 'fabric':
                 deps = json.loads(raw)['depends']

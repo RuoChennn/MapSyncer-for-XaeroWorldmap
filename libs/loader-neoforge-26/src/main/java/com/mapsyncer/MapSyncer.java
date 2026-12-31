@@ -9,7 +9,6 @@ import com.mapsyncer.platform.Platform;
 import com.mapsyncer.platform.PlatformManager;
 import com.mapsyncer.platform.UpdateMode;
 import com.mapsyncer.platform.impl.NeoForge26Platform;
-import com.mapsyncer.server.CacheGenerateCommand;
 import com.mapsyncer.server.ConversionOrchestrator;
 import com.mapsyncer.server.DimensionRegistry;
 import com.mapsyncer.server.IncrementalUpdateHandler;
@@ -65,7 +64,7 @@ public class MapSyncer {
         NetworkManager.initialize(networkHandler);
         LOGGER.info("NetworkManager initialized");
 
-        modContainer.registerConfig(Type.SYNCED, ModConfig.SERVER_SPEC);
+        modContainer.registerConfig(LoaderVersion.SERVER_TYPE, ModConfig.SERVER_SPEC);
         modContainer.registerConfig(Type.CLIENT, ModConfig.CLIENT_SPEC);
         modBus.addListener((net.neoforged.fml.event.config.ModConfigEvent.Loading event) ->
                 ModConfig.bindServerConfig(event.getConfig()));
@@ -157,6 +156,6 @@ public class MapSyncer {
      */
     @SubscribeEvent
     public void onRegisterCommands(RegisterCommandsEvent event) {
-        CacheGenerateCommand.register(event.getDispatcher(), "mapsyncer");
+        LoaderVersion.register(event.getDispatcher(), "mapsyncer");
     }
 }
