@@ -26,6 +26,14 @@ These are the targets in the [version matrix](gradle/versions.toml). JAR filenam
 | 26.3 | 25 | — | ✅ | ✅ |
 | 26.4 / 26.4.1 | 25 | — | ✅ | ✅ |
 
+### Paper dedicated servers
+
+The plugin targets Paper 1.21.1 (build 133), 1.21.11 (132), 26.1.2 (74), 26.2 (135) and 26.3 (273). Put `mapsyncer-<mod version>-paper-<target>.jar` in `plugins/`. The suffix is `1.21.1` for 1.21.1 and `26.1` for 26.1.2. Clients use Fabric MapSyncer, Fabric API and Xaero's World Map for the same Minecraft version.
+
+- Operators and users with `mapsyncer.admin` can run `/mapsyncerpaper generate all`, check progress with `status`, inspect the cache with `selftest` or notify online clients with `syncnow`. To rebuild one dimension, use `/mapsyncerpaper generate minecraft:the_nether --force`.
+- Paper defaults in `plugins/MapSyncerPaper/config.yml` are an 8-region radius and incremental checks every 6000 ticks. Use `/mapsyncerpaper radius 0` for unlimited range and `/mapsyncerpaper incremental off` to disable updates. Run `/mapsyncerpaper reloadconfig` after editing YAML. Set a nonzero `world-id` only to override the Xaero world ID.
+- Run `cmd /c scripts\fastbuild\build-target.bat paper` on Windows or `bash scripts/fastbuild/build-paper.sh all` on Linux. Use Windows target `paper` for all plugins or `paper-26.1` for 26.1.2. The first build downloads and unpacks Paper. Subsequent builds can run offline.
+
 ### Single-player and LAN
 
 Integrated servers reuse the host's Xaero map without a duplicate cache. Hosts can use MapSyncer generation and configuration commands or Xaero Convert All Regions. Manual and automatic host self-sync remain blocked. LAN guests can sync the host's current map.

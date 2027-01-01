@@ -1,0 +1,104 @@
+import java.security.MessageDigest
+import java.nio.file.Files
+
+version = mod_version + '-paper-' + mcTarget.jar_suffix
+group = mod_group_id
+base.archivesName = mod_id
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(mcTarget.jdk as int)
+def common = rootProject.file('libs/common/src/main/java')
+def bridge = new File(common, 'com/mapsyncer/server/ServerLifecycleBridge.java')
+sourceSets.main.java.exclude { it.file == bridge }
+['libs/common', mcTarget.path, 'libs/loader-paper'].each { path ->
+    sourceSets.main.java.srcDir rootProject.file("$path/src/main/java")
+    sourceSets.main.resources.srcDir rootProject.file("$path/src/main/resources")
+}
+
+def mc = mcTarget.minecraft
+def sha = mcTarget.paper_sha256
+def home = rootProject.file("cache/paper/$sha")
+def server = new File(home, "versions/$mc/paper-${mc}.jar")
+def libraries = new File(home, 'libraries')
+def fetch = tasks.register('fetchPaperServer') {
+    outputs.file(server)
+    outputs.dir(libraries)
+    outputs.upToDateWhen { server.isFile() && libraries.isDirectory() }
+    doLast {
+        def clip = new File(home, 'paper.jar')
+        if (gradle.startParameter.offline) {
+            if (!server.isFile() || !libraries.isDirectory()) {
+                throw new GradleException("Paper $mc must be prepared online first")
+            }
+            return
+        }
+        home.mkdirs()
+        def download = new File(home, 'paper.part')
+        def candidate = clip.exists() ? clip : download
+        if (candidate == download) {
+            def url = new URL("https://fill-data.papermc.io/v1/objects/$sha/paper-$mc-${mcTarget.paper_build}.jar")
+            url.withInputStream { input -> download.withOutputStream { input.transferTo(it) } }
+        }
+        if (MessageDigest.getInstance('SHA-256').digest(candidate.bytes).encodeHex().toString() != sha) {
+            throw new GradleException("Invalid Paper SHA-256: $candidate")
+        }
+        if (candidate == download) Files.move(download.toPath(), clip.toPath())
+        providers.exec {
+            workingDir home
+            commandLine new File(System.getProperty('java.home'), 'bin/java'), '-Dpaperclip.patchonly=true', '-jar', clip
+        }.result.get().assertNormalExitValue()
+        if (!server.exists()) throw new GradleException("Missing $server")
+    }
+}
+
+sourceSets.main.java.exclude 'com/mapsyncer/client/**', '**/BlockColorMapper.java',
+        '**/ClientMessageHelper.java'
+def params = [minecraft: mc, version: mod_version, major: mc.startsWith('1.') ? mc.tokenize('.')[1] : mc.tokenize('.')[0],
+              idType: mc == '1.21.1' ? 'ResourceLocation' : 'Identifier']
+sourceSets.main.java.srcDir(tasks.register('generatePaperVersion', Copy) {
+    inputs.properties(params)
+    from(rootProject.file('gradle/PaperVersion.java.template')) {
+        into 'com/mapsyncer'
+        rename { 'MapSyncer.java' }
+        expand(params)
+    }
+    into layout.buildDirectory.dir('generated/sources/paperVersion')
+})
+
+dependencies {
+    def paper = files(server, fileTree(libraries) { include '**/*.jar' }).builtBy(fetch)
+    compileOnly paper
+    testImplementation paper
+    implementation project(':libs:core')
+    implementation project(':libs:platform-api')
+}
+compileJava {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-proc:none']
+}
+processResources {
+    inputs.properties(params)
+    filesMatching('plugin.yml') { expand params }
+}
+apply from: rootProject.file('gradle/lz4-relocate.gradle')
+shadowJar {
+    archiveClassifier.set('')
+    manifest.attributes('paperweight-mappings-namespace': 'mojang')
+    configureLz4ShadowExcludes(it)
+}
+jar { archiveClassifier.set('slim') }
+assemble.dependsOn shadowJar
+tasks.register('collectPaper', Copy) {
+    dependsOn build
+    from shadowJar.archiveFile
+    into rootProject.file('output')
+}
+
+sourceSets.test.java.srcDir rootProject.file('tests/regression/paper')
+tasks.register('paperRegression', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mapsyncer.network.impl.PaperRegression'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    workingDir = layout.buildDirectory.get().asFile
+    args mc
+}

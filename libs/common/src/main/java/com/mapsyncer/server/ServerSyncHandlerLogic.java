@@ -757,7 +757,8 @@ public class ServerSyncHandlerLogic {
         int startBlockZ = serverPlayer.getBlockZ();
         int viewDistanceChunks = PlayerLevelApiHelper.getServer(serverPlayer).getPlayerList().getViewDistance() + 2;
         int viewDistanceRegions = (viewDistanceChunks >> 5) + 1;
-        int worldId = readWorldIdFromXaeroMap(serverPlayer);
+        int override = PlatformManager.getPlatform().getWorldIdOverride();
+        int worldId = override != 0 ? override : readWorldIdFromXaeroMap(serverPlayer);
 
         // Client metadata (timestamp + hash) - contains already received regions for resume
         Map<String, ClientMeta> clientMeta = payload.clientMeta();
@@ -1117,7 +1118,7 @@ public class ServerSyncHandlerLogic {
             if (cacheLayout.sharedXaero()) {
                 normalizedPath = cacheLayout.regionKey(zipPath);
             } else {
-                String relativePath = absCacheDir.relativize(zipPath).toString().replace('\\', '/');
+                String relativePath = absCacheDir.relativize(zipPath.toAbsolutePath().normalize()).toString().replace('\\', '/');
                 normalizedPath = stripMwWorldId(relativePath.substring(0, relativePath.length() - 4));
             }
             if (normalizedPath == null) {

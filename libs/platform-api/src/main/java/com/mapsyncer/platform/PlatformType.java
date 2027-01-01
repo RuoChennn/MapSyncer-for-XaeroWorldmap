@@ -24,5 +24,6 @@ public enum PlatformType {
     /**
      * Fabric 模组加载器
      */
-    FABRIC
+    FABRIC,
+    PAPER
 }

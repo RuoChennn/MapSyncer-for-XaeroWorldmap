@@ -13,6 +13,7 @@ root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--strict-output', action='store_true', help='Reject unexpected JARs in output/')
 parser.add_argument('--minecraft', choices=['26.4'], help='Verify only this Minecraft version')
+parser.add_argument('--paper', action='store_true', help='Verify only Paper plugins')
 args = parser.parse_args()
 version = next(line.split('=', 1)[1].strip() for line in (root / 'gradle.properties').read_text(encoding='utf-8').splitlines()
                if line.startswith('mod_version='))
@@ -28,7 +29,9 @@ for group in matrix.values():
     for adapter in group.get('glue', ()):
         version_dir, loader = adapter.split('/')
         suffix = group.get('jar_suffix', version_dir.removeprefix('mc-'))
-        targets.setdefault(loader, []).append(suffix)
+        if args.paper and loader != 'paper':
+            continue
+        targets.setdefault(loader, []).append(group['anchor'] if loader == 'paper' else suffix)
 required = ['com/mapsyncer/server/SyncRadiusPolicy.class', 'com/mapsyncer/server/ServerSyncHandlerLogic.class',
             'com/mapsyncer/platform/Platform.class', 'com/mapsyncer/mca/RegionConverterStandalone.class',
             'com/mapsyncer/net/jpountz/lz4/LZ4Factory.class',
@@ -46,7 +49,28 @@ for loader, versions in targets.items():
                 raise RuntimeError(f'{path.name}: missing bundled entries {sorted(missing)}')
             if any(name.startswith('net/jpountz/') for name in names):
                 raise RuntimeError(f'{path.name}: unrelocated LZ4 would conflict with C2ME')
-            metadata = 'fabric.mod.json' if loader == 'fabric' else 'META-INF/mods.toml' if loader == 'forge' else 'META-INF/neoforge.mods.toml'
+            metadata = {'fabric': 'fabric.mod.json', 'forge': 'META-INF/mods.toml',
+                        'neoforge': 'META-INF/neoforge.mods.toml', 'paper': 'plugin.yml'}[loader]
+            if loader == 'paper':
+                for entry in ['config.yml', 'com/mapsyncer/paper/MapSyncerPaperPlugin.class',
+                              'com/mapsyncer/network/impl/PaperNetworkHandler.class',
+                              'com/mapsyncer/platform/impl/PaperPlatform.class',
+                              'com/mapsyncer/server/ConversionOrchestrator.class']:
+                    if entry not in names:
+                        raise RuntimeError(f'{path.name}: missing {entry}')
+                row = next(r for r in matrix.values() if r.get('anchor') == mc)
+                raw = jar.read(metadata).decode('utf8')
+                if any(n.startswith(('com/mapsyncer/client/', 'net/minecraft/', 'org/bukkit/'))
+                       or n.endswith(('/BlockColorMapper.class', '/ClientMessageHelper.class')) for n in names):
+                    raise RuntimeError(f'{path.name}: unexpected client or server dependency')
+                if b'paperweight-mappings-namespace: mojang' not in jar.read('META-INF/MANIFEST.MF'):
+                    raise RuntimeError(f'{path.name}: missing Mojang mapping declaration')
+                if ('main: com.mapsyncer.paper.MapSyncerPaperPlugin' not in raw.splitlines()
+                        or f"version: '{version}'" not in raw.splitlines() or '${' in raw):
+                    raise RuntimeError(f'{path.name}: incorrect plugin metadata')
+                mc_bytes = row['paper_minecraft'].encode('ascii')
+                if b'\x01' + len(mc_bytes).to_bytes(2, 'big') + mc_bytes not in jar.read('com/mapsyncer/MapSyncer.class'):
+                    raise RuntimeError(f'{path.name}: wrong Paper Minecraft version')
             if metadata not in names:
                 raise RuntimeError(f'{path.name}: missing {metadata}')
             for lang in ['en_us', 'zh_cn']:

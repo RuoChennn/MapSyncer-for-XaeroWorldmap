@@ -111,6 +111,7 @@ copy_jars mc-26.1/fabric/build/libs mc-26.2/fabric/build/libs mc-26.2/neoforge/b
 
 echo
 echo "============================================"
+bash scripts/fastbuild/build-paper.sh all
 echo "  Build Complete - output/"
 echo "============================================"
 ls -1 "$OUTPUT_DIR"/*.jar 2>/dev/null || echo "  (no JARs collected)"

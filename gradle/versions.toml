@@ -27,7 +27,10 @@ includes = [
 ]
 excludes = ["1.21.2", "1.21.3", "1.21.11", "26.x"]
 jdk = 21
-glue = ["mc-1.21.1/fabric", "mc-1.21.1/forge", "mc-1.21.1/neoforge"]
+paper_minecraft = "1.21.1"
+paper_build = 133
+paper_sha256 = "39bd8c00b9e18de91dcabd3cc3dcfa5328685a53b7187a2f63280c22e2d287b9"
+glue = ["mc-1.21.1/fabric", "mc-1.21.1/forge", "mc-1.21.1/neoforge", "mc-1.21.1/paper"]
 build_notes = "Forge via settings-forge.gradle"
 
 [g3]
@@ -40,7 +43,10 @@ jar_suffix = "1.21.11"
 minecraft_range_fabric = ">=1.21.11 <1.21.12"
 minecraft_range_forge = "[1.21.11,1.21.12)"
 api_break = "ResourceLocation -> Identifier"
-glue = ["mc-1.21.11/fabric", "mc-1.21.11/forge", "mc-1.21.11/neoforge"]
+paper_minecraft = "1.21.11"
+paper_build = 132
+paper_sha256 = "5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba"
+glue = ["mc-1.21.11/fabric", "mc-1.21.11/forge", "mc-1.21.11/neoforge", "mc-1.21.11/paper"]
 build_notes = "Fabric uses settings-12111.gradle; Forge uses settings-forge.gradle"
 
 [g4]
@@ -54,7 +60,10 @@ minecraft_range_fabric = ">=26.1 <26.2"
 minecraft_range_forge = "[26.1,26.2)"
 protocol = "775"
 api_break = "deobfuscated; Loom no-remap; displayClientMessage split"
-glue = ["mc-26.1/fabric", "mc-26.1/neoforge"]
+paper_minecraft = "26.1.2"
+paper_build = 74
+paper_sha256 = "1d70b1dab9cf4a6de615209a536f3a45a2186240253c428213ce2188ab95e5f7"
+glue = ["mc-26.1/fabric", "mc-26.1/neoforge", "mc-26.1/paper"]
 build_notes = "No Forge for 26.x; use settings-26.gradle for isolated Loom build"
 
 [g4_262]
@@ -67,7 +76,10 @@ jar_suffix = "26.2"
 minecraft_range_fabric = ">=26.2 <26.3"
 minecraft_range_forge = "[26.2,26.3)"
 protocol = "776"
-glue = ["mc-26.2/fabric", "mc-26.2/neoforge"]
+paper_minecraft = "26.2"
+paper_build = 135
+paper_sha256 = "ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1"
+glue = ["mc-26.2/fabric", "mc-26.2/neoforge", "mc-26.2/paper"]
 build_notes = "Same G4 source as 26.1; separate glue for protocol 776"
 
 [g4_263]
@@ -80,7 +92,10 @@ jar_suffix = "26.3"
 minecraft_range_fabric = ">=26.3 <26.4"
 minecraft_range_forge = "[26.3,26.4)"
 protocol = "777"
-glue = ["mc-26.3/fabric", "mc-26.3/neoforge"]
+paper_minecraft = "26.3"
+paper_build = 273
+paper_sha256 = "2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364"
+glue = ["mc-26.3/fabric", "mc-26.3/neoforge", "mc-26.3/paper"]
 build_notes = "Same G4 source as 26.1/26.2; protocol 777; NeoForge 26.3.0.90; Fabric Loader 0.19.5"
 
 [g4_264]

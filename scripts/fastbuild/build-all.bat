@@ -21,5 +21,7 @@ for %%T in (
         exit /b 1
     )
 )
-echo All 16 targets built successfully.
+call "%~dp0build-target.bat" paper !BUILD_FLAGS!
+if errorlevel 1 exit /b 1
+echo All 21 targets built successfully.
 exit /b 0
