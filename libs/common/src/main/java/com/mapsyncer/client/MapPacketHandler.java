@@ -213,36 +213,30 @@ public class MapPacketHandler {
                     String name = session.getServerName();
                     Path directory = name.isBlank() ? null : XaeroMapIntegrator.getCurrentServerDirectory();
                     int generation = session.generation();
+                    if (connection == null) return;
                     Runnable onReady = () -> {
-                        if (!session.isCurrent(generation) || connection == null || mc.getConnection() != connection || mc.player == null) return;
-                        if (shouldJoinSync && !MapPacketHandler.isSyncInProgress()) {
-                            ClientMessageHelper.sendChatMessage(
-                                    ChatUtils.prefix().append(ChatUtils.desc("mapsyncer.autosync.start")));
-                            AutoSyncManager.markStarted();
-                            MapSyncerCommandLogic.executeSyncAll(true);
+                        if (!session.isCurrent(generation) || mc.getConnection() != connection) return;
+                        AutoSyncManager.startTickPeriodicSync(() -> mc.execute(() -> {
+                            if (session.isCurrent(generation) && mc.getConnection() == connection) {
+                                MapSyncerCommandLogic.tryAutoSync(mc, true);
+                            }
+                        }));
+                        if (shouldJoinSync) {
+                            AutoSyncManager.awaitJoinMap(() -> !session.isCurrent(generation)
+                                    || mc.getConnection() != connection || MapSyncerCommandLogic.tryAutoSync(mc, false));
                         }
                     };
-                    if (name.isBlank() || directory == null || connection == null) {
+                    if (name.isBlank() || directory == null) {
                         onReady.run();
                     } else {
                         java.util.concurrent.CompletableFuture.runAsync(() -> {
                             try {
-                                ServerMapCache.reuse(directory, name, () -> session.isCurrent(generation));
+                                ClientSyncWriteQueue.reuseServerMap(directory, name, generation);
                             } catch (IOException | RuntimeException e) {
                                 LOGGER.warn("Cannot reuse maps for this connection", e);
                             }
                         }).whenComplete((ignored, error) -> mc.execute(onReady));
                     }
-
-                    AutoSyncManager.startTickPeriodicSync(() ->
-                            Minecraft.getInstance().execute(() -> {
-                                if (Minecraft.getInstance().player != null
-                                        && !MapPacketHandler.isSyncInProgress()) {
-                                    LOGGER.debug("TICK periodic auto-sync: requesting sync");
-                                    AutoSyncManager.markPeriodicSync();
-                                    MapSyncerCommandLogic.executeSyncAll(true);
-                                }
-                            }));
                 } catch (Exception e) {
                     LOGGER.error("Error processing ServerInstalledPayload", e);
                 }

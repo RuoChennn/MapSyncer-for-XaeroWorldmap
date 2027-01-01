@@ -21,8 +21,9 @@ record ClientMapTargets(Path root, Map<String, String> folders) {
         folders = Map.copyOf(folders);
     }
 
-    static ClientMapTargets capture(Path root) throws IOException {
-        return capture(root, XaeroReflectionHelper.getSelectedMultiworlds());
+    static boolean readyForAutoSync(String currentDimension, Map<String, String> selections) {
+        // A recent folder is not evidence of which multiworld the player has joined.
+        return currentDimension != null && !selections.getOrDefault(currentDimension, "").isBlank();
     }
 
     static ClientMapTargets capture(Path root, Map<String, String> selections) throws IOException {

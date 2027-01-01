@@ -1,6 +1,7 @@
 package com.mapsyncer.client;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -11,11 +12,24 @@ import java.util.function.BooleanSupplier;
 /** Seed missing regions only from explicitly identified multiplayer endpoints. */
 final class ServerMapCache {
     private static final String MARKER = "mapsyncer_server_name.txt";
+    private static final int MAX_MARKER_BYTES = 4096;
+    private static final java.util.regex.Pattern REGION = java.util.regex.Pattern.compile(
+            "[^/]+/(?:[^/]+/)?(?:caves/-?\\d+/)?-?\\d+_-?\\d+\\.zip");
+
+    @FunctionalInterface
+    interface RegionPublisher {
+        void publish(Path temporary, Path destination) throws IOException;
+    }
+
     private ServerMapCache() {}
 
-    static void reuse(Path target, String identity, BooleanSupplier connected) throws IOException {
+    static void reuse(Path target, String identity, BooleanSupplier connected,
+                      RegionPublisher publisher) throws IOException {
         if (identity == null || identity.isBlank() || !connected.getAsBoolean()) return;
         String name = identity.trim();
+        if (name.getBytes(StandardCharsets.UTF_8).length > MAX_MARKER_BYTES) {
+            throw new IOException("serverName exceeds " + MAX_MARKER_BYTES + " UTF-8 bytes; shorten it before rejoining");
+        }
         Path root = target.getParent();
         if (root == null || !multiplayer(target) || Files.isSymbolicLink(target)) return;
         Files.createDirectories(target);
@@ -35,9 +49,10 @@ final class ServerMapCache {
                     var it = files.iterator();
                     while (connected.getAsBoolean() && it.hasNext()) {
                         Path file = it.next();
+                        Path relative = source.relativize(file);
                         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) ||
-                                !file.getFileName().toString().matches("-?\\d+_-?\\d+\\.zip")) continue;
-                        Path dest = target.resolve(source.relativize(file));
+                                !REGION.matcher(relative.toString().replace('\\', '/')).matches()) continue;
+                        Path dest = target.resolve(relative);
                         if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) continue;
                         for (Path dir = dest.getParent(); !dir.equals(target); dir = dir.getParent()) {
                             if (Files.isSymbolicLink(dir)) throw new IOException("Linked map folder: " + dir);
@@ -47,7 +62,7 @@ final class ServerMapCache {
                         try {
                             Files.copy(file, temp, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                             if (connected.getAsBoolean() && Files.mismatch(file, temp) == -1) {
-                                Files.move(temp, dest);
+                                publisher.publish(temp, dest);
                             }
                         } catch (FileAlreadyExistsException ignored) {
                             // Xaero or an active sync wrote the region first.
@@ -61,8 +76,14 @@ final class ServerMapCache {
     }
 
     private static boolean matches(Path marker, String name) throws IOException {
-        return Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)
-                && Files.size(marker) <= 4096 && name.equals(Files.readString(marker).trim());
+        if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) return false;
+        if (Files.size(marker) > MAX_MARKER_BYTES) {
+            System.getLogger(ServerMapCache.class.getName()).log(System.Logger.Level.WARNING,
+                    "Oversized server marker {0}. Verify the server identity, shorten serverName, "
+                            + "then remove this marker and reconnect.", marker);
+            return false;
+        }
+        return name.equals(Files.readString(marker).trim());
     }
 
     private static boolean multiplayer(Path dir) {

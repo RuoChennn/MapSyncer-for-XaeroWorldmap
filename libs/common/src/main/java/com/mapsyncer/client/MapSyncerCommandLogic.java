@@ -7,6 +7,7 @@ import com.mapsyncer.network.payload.ClientMeta;
 import com.mapsyncer.network.payload.SyncFlowControl;
 import com.mapsyncer.network.payload.SyncRequestPayload;
 import com.mapsyncer.platform.PlatformManager;
+import com.mapsyncer.platform.XaeroReflectionHelper;
 import com.mapsyncer.server.CacheCommandHandler;
 import com.mapsyncer.util.ChatUtils;
 import com.mapsyncer.util.ClientMessageHelper;
@@ -197,6 +198,29 @@ public class MapSyncerCommandLogic {
      * 发送同步请求到服务端。
      */
     public static void sendSyncRequest(Minecraft mc, String dimensionId, boolean syncAll, boolean silent) {
+        sendSyncRequest(mc, dimensionId, syncAll, silent, XaeroReflectionHelper.getSelectedMultiworlds());
+    }
+
+    /** Return false only while Xaero is still resolving the current map. Runs on the client thread. */
+    static boolean tryAutoSync(Minecraft mc, boolean periodic) {
+        if (!PlatformManager.getPlatform().isClientAutoSyncEnabled() || XaeroMapIntegrator.isIntegratedServerHost()
+                || MapPacketHandler.isSyncInProgress() || ClientHashManager.isComputingMeta()) return true;
+        if (mc.player == null || mc.level == null) return false;
+        String current = DimensionPathMapping.getInstance().toXaeroDimension(DimensionApiHelper.getDimId(mc.level.dimension()));
+        var selections = XaeroReflectionHelper.getSelectedMultiworlds();
+        if (!ClientMapTargets.readyForAutoSync(current, selections)) return false;
+        if (periodic) {
+            AutoSyncManager.markPeriodicSync();
+        } else {
+            ClientMessageHelper.sendChatMessage(ChatUtils.prefix().append(ChatUtils.desc("mapsyncer.autosync.start")));
+            AutoSyncManager.markStarted();
+        }
+        sendSyncRequest(mc, "all", true, true, selections);
+        return true;
+    }
+
+    private static void sendSyncRequest(Minecraft mc, String dimensionId, boolean syncAll, boolean silent,
+                                        Map<String, String> selections) {
         if (XaeroMapIntegrator.rejectHostSync(silent)) return;
         if (MapPacketHandler.isSyncInProgress() || ClientHashManager.isComputingMeta()) {
             if (mc.player != null) {
@@ -213,7 +237,7 @@ public class MapSyncerCommandLogic {
         }
         ClientMapTargets targets;
         try {
-            targets = ClientMapTargets.capture(serverDir);
+            targets = ClientMapTargets.capture(serverDir, selections);
         } catch (IOException | java.nio.file.DirectoryIteratorException e) {
             LOGGER.warn("Cannot capture the selected Xaero folders", e);
             ClientMessageHelper.sendChatMessage(ChatUtils.error("mapsyncer.sync.hash_scan_failed"));
@@ -256,6 +280,12 @@ public class MapSyncerCommandLogic {
             ClientMapTargets targets, ClientTimestampCache tsCache, String xaeroDim,
             Map<String, ClientMeta> metaMap, boolean silent) {
         if (XaeroMapIntegrator.rejectHostSync(silent)) return;
+        if (silent && !PlatformManager.getPlatform().isClientAutoSyncEnabled()) {
+            AutoSyncManager.markComplete();
+            AutoSyncManager.clearPeriodicSync();
+            resetSyncRetry();
+            return;
+        }
         if (MapPacketHandler.isSyncInProgress()) {
             if (mc.player != null) {
                 ClientMessageHelper.sendChatMessage(ChatUtils.error("mapsyncer.sync.in_progress"));

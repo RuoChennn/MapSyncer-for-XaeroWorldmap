@@ -39,6 +39,7 @@ sources = [
     'libs/common/src/main/java/com/mapsyncer/server/RegionSyncPolicy.java',
     'libs/common/src/main/java/com/mapsyncer/server/XaeroWriter.java',
     'libs/common/src/main/java/com/mapsyncer/util/DimensionPathMapping.java',
+    'libs/common/src/main/java/com/mapsyncer/client/ServerMapCache.java',
     'libs/common/src/main/java/com/mapsyncer/client/ClientSyncWriteQueue.java',
     'libs/common/src/main/java/com/mapsyncer/client/XaeroMapDataHandler.java',
     'libs/common/src/main/java/com/mapsyncer/client/ClientHashManager.java',

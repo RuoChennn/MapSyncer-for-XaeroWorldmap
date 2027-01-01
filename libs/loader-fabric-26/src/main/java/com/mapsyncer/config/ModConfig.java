@@ -536,7 +536,7 @@ public class ModConfig {
                 sb.append("# Client uses this name instead of IP for save directory\n");
                 sb.append("# Multiple entry points/domains/IPs share the same map cache\n");
                 sb.append("# Leave empty to fall back to IP naming (backward compatible)\n");
-                sb.append("serverName=" + serverName + "\n");
+                sb.append("serverName=" + PropertiesHelper.escapeValue(serverName) + "\n");
                 sb.append("\n");
 
                 // ========== 增量更新设置 ==========

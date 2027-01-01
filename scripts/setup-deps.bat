@@ -65,6 +65,8 @@ if "%SKIPMAVEN%"=="1" (
     goto :done
 )
 
+rem Forward the detected installations to build.py before it selects the Forge launcher.
+for %%M in (17 21 25) do if defined JDK%%M set "JAVA_HOME_%%M_X64=!JDK%%M!"
 set "EXTRA="
 if "%SKIPGRADLE89%"=="1" set "EXTRA=--skip-forge"
 python scripts\fastbuild\build.py all --prefetch %EXTRA%
@@ -97,6 +99,7 @@ set "JDK17="
 set "JDK21="
 set "JDK25="
 for %%M in (17 21 25) do (
+    if defined JAVA_HOME_%%M if exist "!JAVA_HOME_%%M!\bin\java.exe" set "JDK%%M=!JAVA_HOME_%%M!"
     if defined JAVA_HOME_%%M_X64 if exist "!JAVA_HOME_%%M_X64!\bin\java.exe" set "JDK%%M=!JAVA_HOME_%%M_X64!"
 )
 for %%R in (

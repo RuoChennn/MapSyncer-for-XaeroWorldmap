@@ -12,6 +12,7 @@ with tempfile.TemporaryDirectory(dir=work) as temp:
     subprocess.run([jdk / 'javac', '--release', '17', '-encoding', 'UTF-8', '-d', temp,
                     '-sourcepath', 'libs/core/src/main/java',
                     'libs/common/src/main/java/com/mapsyncer/client/ServerMapCache.java',
+                    'libs/common/src/main/java/com/mapsyncer/util/PropertiesHelper.java',
                     'tests/regression/ServerMapCacheRegression.java',
                     'tests/regression/ChunkStatusRegression.java'], cwd=root, check=True)
     for test in ('ChunkStatusRegression', 'com.mapsyncer.client.ServerMapCacheRegression'):

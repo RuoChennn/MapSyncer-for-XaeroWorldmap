@@ -115,7 +115,7 @@ Fabric uses `config/mapsyncer-client.properties`. Mod Menu and Cloth Config prov
 | `enableDebugLogging` | false | — | Generation debug logs |
 | `maxConcurrentRegions` | **0 (auto)** | 0–16 | Concurrent conversions; 0 = `max(1, min(16, logical CPUs − 2))` |
 | `maxSyncPacketSize` | 262144 (256 KiB) | 64 KiB–1 MiB | Max sync packet bytes |
-| `serverName` | Empty | Text | Use one unique name for addresses of the same server. Only missing region ZIPs are copied from matching endpoints. Leave empty to disable reuse. |
+| `serverName` | Empty | Up to 4096 UTF-8 bytes | Use one unique name for addresses of the same server. Only missing region ZIPs are copied from matching endpoints. Leave empty to disable reuse. |
 | `syncSpeedLimitKBps` | 1024 (1MiB/s) | 0–10240 | Rate limit (0 = unlimited) |
 | `syncRadiusRegions` | 0 | ≥ 0 | Square radius centered on the player's region at request time |
 
@@ -159,6 +159,8 @@ Compatible: `dimension|layerPlan`, legacy multi-field pipes, Fabric legacy keys.
 ---
 
 ## Incremental Update & Client Auto-Sync
+
+On join, auto-sync waits up to 30 seconds for Xaero to select the current dimension’s map. If it times out, select the map and run `/mapsyncer sync all` manually. Other unloaded dimensions can still use existing map folders.
 
 Server mode controls **when MCA is rescanned** into the cache. With `autoSyncEnabled=true`, the client may **auto-sync** using the same hash/timestamp rules as manual sync.
 

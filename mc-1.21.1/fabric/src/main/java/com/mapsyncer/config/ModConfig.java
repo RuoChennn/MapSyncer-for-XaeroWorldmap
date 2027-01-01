@@ -516,7 +516,7 @@ public class ModConfig {
                 sb.append("# Default: 1024 (1MiB/s), Range: 0 - 10240\n");
                 sb.append("syncSpeedLimitKBps=" + syncSpeedLimitKBps + "\n");
                 sb.append("# Player-centered region radius (square), current dimension only; 0 = unlimited\n");
-                sb.append("serverName=" + serverName + "\n");
+                sb.append("serverName=" + PropertiesHelper.escapeValue(serverName) + "\n");
                 sb.append("syncRadiusRegions=" + syncRadiusRegions + "\n");
                 sb.append("\n");
 

@@ -2,6 +2,7 @@ package com.mapsyncer.client;
 
 import com.mapsyncer.network.payload.ChunkMapData;
 import com.mapsyncer.util.HashUtils;
+import com.mapsyncer.server.RegionSyncPolicy;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
@@ -59,9 +60,18 @@ public final class ClientMapTargetsRegression {
             check(nativeView.isSuccess() && nativeView.meta().keySet().equals(Set.of("DIM1/9_9")),
                     "native view still scans dimension-root surface ZIPs");
 
+            check(!ClientMapTargets.readyForAutoSync("DIM1", Map.of()), "missing current dimension must wait");
+            check(!ClientMapTargets.readyForAutoSync("DIM1", selections), "empty current selection must wait");
+            check(ClientMapTargets.readyForAutoSync("null", selections), "other dimensions may be unloaded");
             var inFlight = ClientMapTargets.capture(root, selections);
             Path later = Files.createDirectories(root.resolve("DIM1/mw$later"));
             Files.setLastModifiedTime(later, FileTime.fromMillis(System.currentTimeMillis() + 60_000));
+            var selected = Map.of("DIM1", "mw$end");
+            check(ClientMapTargets.readyForAutoSync("DIM1", selected), "current map is now ready");
+            var joined = ClientMapTargets.capture(root, selected);
+            check(joined.folder("DIM1", SERVER_WORLD_ID).equals("mw$end")
+                    && joined.folder("DIM-1", SERVER_WORLD_ID).equals("mw$nether"),
+                    "prefer selected map over a newer folder; retain other dimension fallback");
             var nextRequest = ClientMapTargets.capture(root, selections);
             check(nextRequest.folder("DIM1", SERVER_WORLD_ID).equals("mw$later"),
                     "a new request sees the newer fallback directory");
@@ -69,6 +79,7 @@ public final class ClientMapTargetsRegression {
                     "DIM1/mw$end/3_4.zip");
             check(scan(inFlight).meta().containsKey("DIM1/3_4"),
                     "an in-flight request scans and writes the captured folder even if a newer one appears");
+            verifyImportedMetadata(root.resolve("reuse"));
         } finally {
             ClientSyncWriteQueue.shutdown();
             ClientHashManager.shutdown();
@@ -95,11 +106,46 @@ public final class ClientMapTargetsRegression {
         return (MetaScanResult) method.invoke(null, root, false, root, ClientTimestampCache.getInstance(root), targets);
     }
 
+    private static void verifyImportedMetadata(Path parent) throws Exception {
+        Path source = parent.resolve("Multiplayer_source");
+        Path target = parent.resolve("Multiplayer_target");
+        Path relative = Path.of("DIM-1/mw$nether/caves/3/-1_2.zip");
+        String key = "DIM-1/caves/3/-1_2";
+        String scoped = ClientMapTargets.cacheKey("mw$nether", key);
+        String other = ClientMapTargets.cacheKey("mw$other", key);
+        Files.createDirectories(source.resolve(relative).getParent());
+        Files.createDirectories(target.resolve(relative).getParent());
+        Files.write(source.resolve(relative), regionZip(9));
+        Files.write(target.resolve(relative), regionZip());
+        String serverHash = HashUtils.computeFileHash(target.resolve(relative));
+        check(!serverHash.equals(HashUtils.computeFileHash(source.resolve(relative))), "different imported bytes");
+        Files.delete(target.resolve(relative));
+        int generation = ClientSyncSession.get().generation();
+        ClientSyncWriteQueue.reuseServerMap(source, "shared", generation);
+        ClientTimestampCache cache = ClientTimestampCache.getInstance(target);
+        for (String entry : Set.of(scoped, key, other, "null/0_0")) cache.update(entry, 100, serverHash);
+        cache.save();
+        ClientSyncWriteQueue.reuseServerMap(target, "shared", generation);
+        check(Files.mismatch(source.resolve(relative), target.resolve(relative)) == -1, "missing ZIP imported");
+        ClientTimestampCache.resetInstance();
+        cache = ClientTimestampCache.getInstance(target);
+        check(cache.get(scoped) == null && cache.get(key) == null, "drop both metadata keys on disk");
+        check(cache.get(other) != null && cache.get("null/0_0") != null, "preserve unrelated records");
+        var result = scan(ClientMapTargets.capture(target, Map.of("DIM-1", "mw$nether")));
+        check(result.isSuccess() && !result.meta().containsKey(key)
+                && RegionSyncPolicy.shouldTransfer(serverHash, 100, result.meta().get(key)),
+                "older import must not suppress transfer even when copied today");
+    }
+
     private static byte[] regionZip() throws Exception {
+        return regionZip(1);
+    }
+
+    private static byte[] regionZip(int firstByte) throws Exception {
         var output = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(output)) {
             zip.putNextEntry(new ZipEntry("region"));
-            zip.write(new byte[]{1, 2, 3, 4});
+            zip.write(new byte[]{(byte) firstByte, 2, 3, 4});
         }
         return output.toByteArray();
     }
