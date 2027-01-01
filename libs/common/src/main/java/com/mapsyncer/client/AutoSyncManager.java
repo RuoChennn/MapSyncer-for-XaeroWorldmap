@@ -208,6 +208,22 @@ public class AutoSyncManager {
         }, periodMs, periodMs, TimeUnit.MILLISECONDS);
     }
 
+    /** Retry on the client thread while Xaero initializes. Never guess after the timeout. */
+    static void awaitJoinMap(java.util.function.BooleanSupplier finished) {
+        cancelPending();
+        retryJoin(finished, 30);
+    }
+
+    private static void retryJoin(java.util.function.BooleanSupplier finished, int remaining) {
+        if (finished.getAsBoolean()) return;
+        if (remaining == 0) {
+            LOGGER.warn("Skipping join sync: Xaero has not selected the current map");
+            return;
+        }
+        schedule(() -> net.minecraft.client.Minecraft.getInstance()
+                .execute(() -> retryJoin(finished, remaining - 1)), 1);
+    }
+
     public static void schedule(Runnable task, int delaySeconds) {
         cancelPending();
         if (XaeroMapIntegrator.isIntegratedServerHost()) return;

@@ -1,0 +1,45 @@
+// Source-only modules compile against the target's own Minecraft classpath.
+java.toolchain.languageVersion = JavaLanguageVersion.of(mcTarget.jdk as int)
+mcTarget.shared.each { path ->
+    sourceSets.main.java.srcDir rootProject.file("$path/src/main/java")
+    sourceSets.main.resources.srcDir rootProject.file("$path/src/main/resources")
+}
+
+if (mcTarget.loader_group == '26') {
+    // Resolve changed Minecraft and FML symbols at compile time for each target.
+    def type = 'net.neoforged.fml.config.ModConfig.Type'
+    def parameters = [
+        anchor: mcTarget.anchor,
+        serverType: project.name == 'neoforge'
+                ? "public static final $type SERVER_TYPE = ${type}.${mcTarget.neo_config_type};".toString()
+                : '',
+        integerFactory: mcTarget.integer_argument == 'minecraft'
+                ? ', net.minecraft.commands.arguments.IntegerArgument::integer'
+                : ''
+    ]
+    def generated = layout.buildDirectory.dir('generated/sources/loaderVersion')
+    def adapter = tasks.register('generateLoaderVersion', Copy) {
+        inputs.properties(parameters)
+        from(rootProject.file('gradle/LoaderVersion.java.template')) {
+            into 'com/mapsyncer'
+            rename { 'LoaderVersion.java' }
+            expand(parameters)
+        }
+        into generated
+    }
+    sourceSets.main.java.srcDir(adapter)
+}
+
+if (project.name == 'fabric') {
+    processResources {
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        def values = [version: project.version, loader_version: mcTarget.fabric_loader, java_version: mcTarget.jdk]
+        def ranges = groovy.json.JsonOutput.toJson(mcTarget.minecraft_range_fabric)
+        inputs.properties(values)
+        inputs.property 'minecraft_range_fabric', ranges
+        filesMatching('fabric.mod.json') {
+            filter { line -> line.replace('"${minecraft_range_fabric}"', ranges) }
+            expand values
+        }
+    }
+}

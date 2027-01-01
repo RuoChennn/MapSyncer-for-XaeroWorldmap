@@ -289,45 +289,6 @@ public class XaeroMapIntegrator {
     }
 
     /**
-     * 获取当前服务器的统一标识名（多入口复用同一地图缓存）。
-     * 优先使用服务端握手下发的 serverName，否则回退到 IP 命名。
-     *
-     * @return 清理后的服务器标识名，可直接用于目录名
-     */
-    private static String getCurrentServerName() {
-        // 优先使用服务端统一标识
-        String serverName = ClientSyncSession.get().getServerName();
-        if (serverName != null && !serverName.isEmpty()) {
-            return sanitizeForFileName(serverName);
-        }
-        // 回退到 IP
-        String ip = getCurrentServerIP();
-        if (ip == null || ip.isEmpty()) {
-            return "Unknown";
-        }
-        return cleanServerIP(ip);
-    }
-
-    /**
-     * 将服务端标识名清理为安全的文件名字符串。
-     * 替换文件系统不允许的字符，截断过长名称。
-     */
-    private static String sanitizeForFileName(String name) {
-        if (name == null || name.isEmpty()) {
-            return "Server";
-        }
-        // 替换 Windows/Linux 文件系统不允许的字符
-        String safe = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
-        // 去除首尾空格和点
-        safe = safe.replaceAll("^[ .]+|[ .]+$", "");
-        // 截断过长名称（限制 64 字符）
-        if (safe.length() > 64) {
-            safe = safe.substring(0, 64);
-        }
-        return safe.isEmpty() ? "Server" : safe;
-    }
-
-    /**
      * 获取当前服务器基础目录（null 目录）。
      * 路径结构：&lt;worldMapDir&gt;/Multiplayer_&lt;serverIP&gt;/&lt;dimension&gt;/mw$&lt;worldId&gt;/
      * &lt;p&gt;注意：使用 IP 而非 serverName，因为 Xaero 地图模组本身按 IP 读取目录。&lt;/p&gt;

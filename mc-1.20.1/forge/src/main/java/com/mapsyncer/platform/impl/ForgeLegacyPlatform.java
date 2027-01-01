@@ -159,6 +159,8 @@ public class ForgeLegacyPlatform implements Platform {
     // ===== 配置系统：Forge 使用 ForgeConfigSpec =====
 
     @Override
+    public String getServerName() { return ModConfig.SERVER.serverName.get(); }
+    @Override
     public int getSyncRadiusRegions() { return ModConfig.SERVER.syncRadiusRegions.get(); }
 
     @Override

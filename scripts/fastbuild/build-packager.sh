@@ -8,7 +8,7 @@ echo "  Building: MapPackager Tool"
 echo "============================================"
 echo ""
 
-./gradlew :libs:core:mapPackagerDist
+./gradlew -PmapsyncerTargets=libs :libs:core:mapPackagerDist
 
 echo ""
 echo "Collecting output..."

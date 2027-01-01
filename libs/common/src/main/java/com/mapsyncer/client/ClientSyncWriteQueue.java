@@ -6,6 +6,8 @@ import com.mapsyncer.network.payload.SyncFlowControl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -41,6 +43,46 @@ public final class ClientSyncWriteQueue {
     private static volatile AtomicLong queuedBytes = new AtomicLong(0L);
 
     private ClientSyncWriteQueue() {}
+
+    /** Imported ZIPs have no trustworthy server timestamp or hash at this endpoint. */
+    static void reuseServerMap(Path directory, String name, int generation) throws IOException {
+        ClientSyncSession session = ClientSyncSession.get();
+        if (!session.isCurrent(generation)) return;
+        Path root = directory.toAbsolutePath().normalize();
+        class Importer implements ServerMapCache.RegionPublisher {
+            ClientTimestampCache cache;
+            boolean dirty;
+
+            @Override
+            public void publish(Path temporary, Path destination) throws IOException {
+                if (!session.isCurrent(generation)) return;
+                if (cache == null) cache = ClientTimestampCache.getInstance(root);
+                String key = ClientHashManager.buildRelativePath(destination, root);
+                String scoped = ClientMapTargets.cacheKey(root, destination, key);
+                synchronized (REGION_PUBLICATION_LOCK) {
+                    if (!session.isCurrent(generation)) return;
+                    Files.move(temporary, destination);
+                    // Invalidate only after a successful move. A concurrent sync may have won.
+                    if (cache.get(scoped) != null || cache.get(key) != null) {
+                        cache.remove(scoped);
+                        cache.remove(key);
+                        dirty = true;
+                    }
+                }
+            }
+        }
+        Importer importer = new Importer();
+        try {
+            ServerMapCache.reuse(root, name, () -> session.isCurrent(generation), importer);
+        } finally {
+            if (importer.dirty) {
+                synchronized (TIMESTAMP_SAVE_LOCK) {
+                    ClientTimestampCache active = ClientTimestampCache.getInstance(null);
+                    if (active == null || active == importer.cache) importer.cache.save();
+                }
+            }
+        }
+    }
 
     private static ExecutorService getExecutor() {
         ExecutorService current = executor;

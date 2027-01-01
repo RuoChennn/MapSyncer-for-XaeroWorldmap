@@ -438,7 +438,7 @@ public class ClientHashManager {
      * @return 服务器格式的相对路径（不含 .zip 扩展名）
      *         格式匹配服务端 GenerationCache：dim/regionX_regionZ 或 dim/caves/layer/regionX_regionZ
      */
-    private static String buildRelativePath(Path zipPath, Path serverDir) {
+    static String buildRelativePath(Path zipPath, Path serverDir) {
         // Get relative path from server directory
         String relative = serverDir.relativize(zipPath).toString();
         relative = relative.replace("\\", "/");

@@ -12,11 +12,8 @@ on:
     inputs:
       target:
         description: Mod targets to build
-        type: choice
+        type: string
         default: all
-        options:
-          - all
-          - '26.4'
 
 permissions:
   contents: read
@@ -32,6 +29,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Select affected targets
+        id: plan
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BUILD_TARGET: ${{ inputs.target }}
+        run: python scripts\fastbuild\ci.py
 
       - uses: actions/setup-java@v6
         with:
@@ -46,41 +55,33 @@ jobs:
       - name: Verify source layout and fastbuild targets
         run: python -B scripts\testing\verify-project-layout.py
 
-      - name: Prepare Gradle and JDK toolchains
-        if: inputs.target != '26.4'
+      - name: Test target planning and scaffolding
+        run: python -B tests\regression\test_build_matrix.py
+
+      - name: Test chunk formats and map cache isolation
+        if: steps.plan.outputs.targets != ''
+        run: python -B scripts\testing\core-regressions.py
+
+      - name: Prepare Forge Gradle
+        if: steps.plan.outputs.forge == 'true'
         run: call scripts\setup-deps.bat -Quick -SkipJdk -NoPause
 
-      - name: Prepare 26.4 Gradle and JDK toolchains
-        if: inputs.target == '26.4'
-        run: call scripts\setup-deps.bat -Quick -SkipJdk -SkipGradle89 -NoPause
-
-      - name: Build all mod targets
-        if: inputs.target != '26.4'
-        run: call scripts\fastbuild\build-all.bat
-
-      - name: Build Fabric and NeoForge 26.4
-        if: inputs.target == '26.4'
-        run: |
-          set "GRADLE_OPTS=%GRADLE_OPTS% -Dorg.gradle.daemon=false"
-          call scripts\fastbuild\build-target.bat fabric-26.4
-          if errorlevel 1 exit /b 1
-          call scripts\fastbuild\build-target.bat neoforge-26.4
-
-      - name: Verify standalone release JARs
-        if: inputs.target != '26.4'
+      - name: Build and verify selected targets
+        if: steps.plan.outputs.targets != ''
         env:
+          TARGETS: ${{ steps.plan.outputs.targets }}
           MAPSYNCER_RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
-        run: python scripts\testing\verify-release-jars.py --strict-output
-
-      - name: Verify standalone 26.4 JARs
-        if: inputs.target == '26.4'
-        run: python scripts\testing\verify-release-jars.py --strict-output --minecraft 26.4
+        run: |
+          call scripts\fastbuild\build-target.bat "%TARGETS%"
+          if errorlevel 1 exit /b 1
+          python scripts\testing\verify-release-jars.py --strict-output --targets "%TARGETS%"
 
       - name: Run sync and filesystem regressions
-        if: inputs.target != '26.4'
+        if: steps.plan.outputs.regression == 'true'
         run: call scripts\fastbuild\build-target.bat regression
 
       - uses: actions/upload-artifact@v7
+        if: steps.plan.outputs.targets != ''
         with:
           name: mapsyncer-jars
           path: output/*.jar

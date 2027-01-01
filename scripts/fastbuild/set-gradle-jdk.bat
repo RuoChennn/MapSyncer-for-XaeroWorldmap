@@ -29,15 +29,5 @@ if not exist "%JDK_PATH%\bin\java.exe" (
     exit /b 3
 )
 
-set "PROPS_FILE=gradle.properties"
-pushd "%~dp0..\.." >nul
-if not exist "%PROPS_FILE%" goto :skip_props
-set "TMP_PROPS=%PROPS_FILE%.tmp"
-findstr /v /b /i /c:"org.gradle.java.home=" /c:"# org.gradle.java.home=" /c:"#org.gradle.java.home=" "%PROPS_FILE%" > "%TMP_PROPS%"
->> "%TMP_PROPS%" echo org.gradle.java.home=%JDK_PATH:\=/%
-move /y "%TMP_PROPS%" "%PROPS_FILE%" >nul
-:skip_props
-popd >nul
-
 endlocal & set "GRADLE_JDK_HOME=%JDK_PATH%" & set "JAVA_HOME=%JDK_PATH%" & set "PATH=%JDK_PATH%\bin;%PATH%"
 exit /b 0

@@ -1,0 +1,16 @@
+package com.mapsyncer;
+
+import com.mapsyncer.server.CacheGenerateCommand;
+import com.mojang.brigadier.CommandDispatcher;
+import net.minecraft.commands.CommandSourceStack;
+
+/** Generated from gradle/versions.toml for one loader target. */
+public final class LoaderVersion {
+    public static final String MINECRAFT = "${anchor}";
+    ${serverType}
+    private LoaderVersion() {}
+
+    static void register(CommandDispatcher<CommandSourceStack> dispatcher, String prefix) {
+        CacheGenerateCommand.register(dispatcher, prefix${integerFactory});
+    }
+}

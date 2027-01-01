@@ -121,6 +121,7 @@ Fabric 使用 `config/mapsyncer-client.properties`，可通过 Mod Menu 和 Clot
 | `enableDebugLogging` | false | - | 启用调试日志 |
 | `maxConcurrentRegions` | 0（自动） | 0-16 | 并发转换区域数；0 = `max(1, min(16, 逻辑处理器数 − 2))` |
 | `maxSyncPacketSize` | 262144 (256 KiB) | 64 KiB–1 MiB | 单包最大大小 |
+| `serverName` | 空字符串 | UTF-8 最多 4096 字节 | 为同一服务器的多个地址设置相同的唯一标识。仅补齐同名来源缺失的区域 ZIP，保留本地已有文件。留空禁用跨地址复用。 |
 | `syncSpeedLimitKBps` | 1024 (1MiB/s) | 0-10240 | 同步速率限制（0=不限） |
 | `syncRadiusRegions` | 0 | ≥ 0 | 以请求时玩家所在 region 为中心的方形同步半径 |
 
@@ -170,6 +171,8 @@ dimension_configs = [
 ---
 
 ## 增量更新模式与客户端自动同步
+
+进服自动同步最多等待 30 秒，让 Xaero 选定当前维度的子世界。超时会跳过本次自动同步，选定地图后可手动执行 `/mapsyncer sync all`。其他未加载的维度仍可使用已有地图目录。
 
 服务端通过 `incrementalUpdateMode` 控制**地图缓存**何时重新扫描 MCA 并生成；客户端在收到 `ServerInstalledPayload` 后，根据同一模式且 **`autoSyncEnabled` 为 true** 时决定是否**自动发起 sync**（与手动 `/mapsyncer sync` 共用同一套 hash/时间戳比对，无需传输的区域会被跳过）。可通过 `/mapsyncer autosync off` 或配置文件关闭客户端自动同步。
 
@@ -227,6 +230,8 @@ World ID 优先使用 `-w` 指定的值。省略 `-w` 时，如果 `-d` 指定�
 - 主世界、下界、末地分别对应 `null`、`DIM-1`、`DIM1`。自定义维度按完整 ID 编码，例如 `example:sky/island` 对应 `example$sky%island`。
 
 ## 构建
+
+构建需要 Python 3.11+。两个平台均可按目标、加载器或版本构建。例如 `bash scripts/fastbuild/build-target.sh 26.4` 会生成两个加载器的 JAR。构建保留已有产物，失败即停止。版本升级与验证见 [Agent 适配指南](docs/agent-version-porting.md)。
 
 Windows：`cmd /c scripts\fastbuild\build-target.bat fabric-1.21.1`。目标 `all` 构建完整发布矩阵，`packager` 构建离线打包工具。
 

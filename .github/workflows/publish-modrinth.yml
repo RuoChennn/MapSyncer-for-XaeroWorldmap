@@ -35,6 +35,11 @@ jobs:
       matrix: ${{ steps.release.outputs.matrix }}
       channel: ${{ steps.release.outputs.channel }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+          persist-credentials: false
+          sparse-checkout: gradle
       - name: Validate GitHub Release assets
         id: release
         shell: bash
@@ -56,11 +61,16 @@ jobs:
           if release['isDraft']:
               raise SystemExit('Publish the GitHub Release before uploading to Modrinth.')
 
-          targets = {
-              'fabric': ['1.20', '1.21', '1.21.11', '26.1', '26.2', '26.3', '26.4'],
-              'forge': ['1.20', '1.21', '1.21.11'],
-              'neoforge': ['1.21', '1.21.11', '26.1', '26.2', '26.3', '26.4'],
-          }
+          import tomllib
+          with open('gradle/versions.toml', 'rb') as source:
+              rows = tomllib.load(source)
+          targets = {}
+          for row in rows.values():
+              for project in row.get('glue', []):
+                  loader = project.split('/')[1]
+                  targets.setdefault(loader, []).append(row['jar_suffix'])
+          if not targets:
+              raise SystemExit('Empty release matrix')
           assets = [asset['name'] for asset in release['assets'] if asset['state'] == 'uploaded']
           matrix = []
           errors = []
@@ -143,9 +153,9 @@ jobs:
             *) echo "Modrinth version lookup returned HTTP $status." >&2; exit 1 ;;
           esac
 
-      - name: Read disjoint Minecraft ranges from Forge metadata
+      - name: Read disjoint Minecraft ranges from loader metadata
         id: minecraft
-        if: steps.existing.outputs.published == 'false' && !startsWith(matrix.target, 'fabric-')
+        if: steps.existing.outputs.published == 'false'
         shell: bash
         run: |
           python3 - <<'PY'
@@ -155,6 +165,14 @@ jobs:
           from zipfile import ZipFile
 
           loader = os.environ['TARGET'].split('-', 1)[0]
+          if loader == 'fabric':
+              import json
+              with ZipFile(f'dist/{os.environ["ASSET"]}') as jar:
+                  versions = json.loads(jar.read('fabric.mod.json'))['depends']['minecraft']
+              if isinstance(versions, list):
+                  with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+                      print('ranges=' + ' || '.join(versions), file=output)
+              raise SystemExit(0)
           metadata = 'META-INF/mods.toml' if loader == 'forge' else 'META-INF/neoforge.mods.toml'
           with ZipFile(f'dist/{os.environ["ASSET"]}') as jar:
               dependencies = tomllib.loads(jar.read(metadata).decode('utf-8'))['dependencies']['mapsyncer']
