@@ -32,6 +32,7 @@ public class SyncProgressTracker {
     private static final int OVERLAY_REFRESH_TICKS = 40;
 
     private static volatile boolean overlayActive = false;
+    private static volatile boolean overlayDirty;
     private static int overlayTickCounter = 0;
 
     private static volatile ScheduledExecutorService timeoutChecker = null;
@@ -61,7 +62,7 @@ public class SyncProgressTracker {
         }
         hashScanProcessed = processed;
         hashScanTotal = total;
-        scheduleOverlayRefresh();
+        overlayDirty = true;
     }
 
     public static void completeHashScan() {
@@ -104,7 +105,9 @@ public class SyncProgressTracker {
             return;
         }
         overlayTickCounter++;
-        if (overlayTickCounter >= OVERLAY_REFRESH_TICKS) {
+        // 合并同一 tick 内的扫描和下载进度，避免为每个区域向渲染线程提交任务。
+        if (overlayDirty || overlayTickCounter >= OVERLAY_REFRESH_TICKS) {
+            overlayDirty = false;
             overlayTickCounter = 0;
             refreshOverlay();
         }
@@ -122,7 +125,7 @@ public class SyncProgressTracker {
         SyncProgressTracker.processed = processed;
         SyncProgressTracker.total = total;
         SyncProgressTracker.status = status;
-        refreshOverlay();
+        overlayDirty = true;
     }
 
     public static void complete() {
@@ -192,17 +195,12 @@ public class SyncProgressTracker {
     }
 
     private static void setOverlayActive(boolean active) {
+        overlayDirty = false;
         overlayActive = active;
         overlayTickCounter = 0;
         if (active) {
             refreshOverlay();
         }
-    }
-
-    /** 进度变更后立即刷新（哈希扫描可能在后台线程调用） */
-    private static void scheduleOverlayRefresh() {
-        Minecraft mc = Minecraft.getInstance();
-        mc.execute(SyncProgressTracker::refreshOverlay);
     }
 
     /** 读取当前进度状态，渲染 action bar */
