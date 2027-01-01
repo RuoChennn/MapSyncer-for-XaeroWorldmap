@@ -53,6 +53,14 @@ echo [ERROR] Unknown option: %~1
 goto :usage
 
 :dispatch
+if /i "%TARGET%"=="paper" (
+    call "%SCRIPT_DIR%build-paper.bat" all
+    exit /b !errorlevel!
+)
+if /i "%TARGET:~0,6%"=="paper-" (
+    call "%SCRIPT_DIR%build-paper.bat" "%TARGET:~6%"
+    exit /b !errorlevel!
+)
 if /i "%TARGET%"=="regression" (
     call "%SCRIPT_DIR%build-regression.bat"
     exit /b !errorlevel!
@@ -121,6 +129,7 @@ echo   all
 echo   packager
 echo   core
 echo   platform-api
+echo   paper or paper-^<mc-version^>
 echo   fabric-^<mc-version^>
 echo   forge-^<mc-version^>
 echo   neoforge-^<mc-version^>

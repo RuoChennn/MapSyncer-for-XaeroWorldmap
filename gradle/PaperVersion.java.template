@@ -1,0 +1,13 @@
+package com.mapsyncer;
+
+import net.minecraft.resources.${idType};
+
+public final class MapSyncer {
+    public static final String VERSION = "${version}";
+    public static final String MINECRAFT = "${minecraft}";
+    public static final int MAJOR = ${major};
+
+    public static ${idType} parseId(String name) {
+        return ${idType}.parse(name);
+    }
+}

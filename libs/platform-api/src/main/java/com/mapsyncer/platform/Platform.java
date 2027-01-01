@@ -14,6 +14,7 @@ import java.util.Set;
  * 业务逻辑通过此接口与平台交互，实现跨平台兼容。
  */
 public interface Platform {
+    default int getWorldIdOverride() { return 0; }
 
     // ===== 平台信息 =====
 

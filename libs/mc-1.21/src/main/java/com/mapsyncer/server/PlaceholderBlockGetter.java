@@ -38,6 +38,15 @@ public final class PlaceholderBlockGetter implements BlockGetter {
         return EMPTY;
     }
 
+    // Paper extends BlockGetter with these two methods.
+    public FluidState getFluidIfLoaded(BlockPos pos) {
+        return EMPTY;
+    }
+
+    public BlockState getBlockStateIfLoaded(BlockPos pos) {
+        return AIR;
+    }
+
     @Override
     public int getHeight() {
         return 256;

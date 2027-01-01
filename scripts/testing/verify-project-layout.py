@@ -5,7 +5,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 FASTBUILD = ROOT / "scripts/fastbuild"
-LOADER_PROJECT = re.compile(r"mc-(\d+(?:\.\d+)+)/(fabric|forge|neoforge)")
+LOADER_PROJECT = re.compile(r"mc-(\d+(?:\.\d+)+)/(fabric|forge|neoforge|paper)")
 SOURCE_PATH = re.compile(r'["\x27].*?/(libs/(?:common|mc-[^/]+))/src/main/(java|resources)["\x27]')
 BATCH_TARGET = re.compile(r"(?<!\S)(?:fabric|forge|neoforge)-\d+(?:\.\d+)+(?!\S)")
 POWERSHELL = re.compile(r"\b(?:powershell|pwsh)(?:\.exe)?\b|\.ps1\b", re.IGNORECASE)
@@ -47,6 +47,13 @@ def check_layout():
 
     targets = set()
     for adapter, (anchor, target) in sorted(projects.items()):
+        if target.startswith("paper-"):
+            build = ROOT / adapter / "build.gradle"
+            if not build.is_file() or "gradle/paper.gradle" not in active_lines(build):
+                errors.append(f"{adapter}: missing shared Paper build")
+            if not (ROOT / anchor / "src/main/java").is_dir() or (ROOT / adapter / "src/main/java").exists():
+                errors.append(f"{adapter}: expected shared Java sources")
+            continue
         targets.add(target)
         build = ROOT / adapter / "build.gradle"
         if not build.is_file():

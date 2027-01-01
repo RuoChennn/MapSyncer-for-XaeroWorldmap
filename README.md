@@ -28,6 +28,14 @@ MapSyncer 将服务端已探索或预生成的区块转换为地表和洞穴地�
 | 26.3 | 25 | — | ✅ | ✅ |
 | 26.4 / 26.4.1 | 25 | — | ✅ | ✅ |
 
+### Paper 专用服务端
+
+Paper 插件按服务端版本单独打包，目标为 1.21.1（构建 133）、1.21.11（132）、26.1.2（74）、26.2（135）、26.3（273）。将 `mapsyncer-<模组版本>-paper-<目标>.jar` 放入 `plugins/`。1.21.1 使用完整后缀 `1.21.1`，26.1.2 使用 `26.1`。客户端使用同版本 Minecraft 的 Fabric 版 MapSyncer、Fabric API 和 Xaero's World Map。
+
+- OP 或拥有 `mapsyncer.admin` 的管理员可用 `/mapsyncerpaper generate all` 生成地图，`status` 查看进度，`selftest` 检查缓存，`syncnow` 通知在线客户端。单维度示例为 `/mapsyncerpaper generate minecraft:the_nether --force`。
+- `plugins/MapSyncerPaper/config.yml` 默认半径 8 个 region，按 tick 每 6000 tick 检查增量。使用 `/mapsyncerpaper radius 0` 取消范围限制，`/mapsyncerpaper incremental off` 关闭增量。修改 YAML 后执行 `/mapsyncerpaper reloadconfig`。仅需指定 Xaero 世界 ID 时设置非零 `world-id`。
+- Windows 使用 `cmd /c scripts\fastbuild\build-target.bat paper`，Linux 使用 `bash scripts/fastbuild/build-paper.sh all`。Windows 目标 `paper` 构建全部插件，`paper-26.1` 仅构建 26.1.2。首次构建需联网下载并解包 Paper，后续可离线构建。
+
 ### 单人游戏和局域网
 
 支持独立服务器和内置服务器（单人游戏及局域网共享）。作为本地世界房主时，直接复用 Xaero 实际地图目录及所选多世界地图作为同步数据源，地表与洞穴无需再保存一份 MapSyncer 地图缓存。房主可使用 MapSyncer 生成和配置调整命令，也可使用 Xaero 的“Convert All Regions（转换所有区域）”；房主不能手动或自动同步自己的地图，LAN 访客正常同步房主当前地图。
